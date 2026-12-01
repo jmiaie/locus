@@ -1,5 +1,5 @@
 """
-Locus MCP tool definitions — 20 tools for vectorless RAG over MCP.
+Locus MCP tool definitions. The count is checked against README.md and docs/tools.md.
 """
 
 TOOLS: dict[str, dict] = {
@@ -10,13 +10,38 @@ TOOLS: dict[str, dict] = {
         "description": (
             "Index a file or directory into Locus. Builds BM25 inverted index, "
             "extracts KG triples from wikilinks, tags, and prose sentences. "
-            "Skips unchanged files (checksum dedup). Run this first."
+            "Skips unchanged files (checksum dedup). Run this first. "
+            "contextual and toc are opt-in index flags; omit them to keep the default index."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
                 "pattern": {"type": "string", "default": "**/*.md"},
+                "contextual": {
+                    "type": "boolean",
+                    "description": (
+                        "Opt-in. Prepend an extractive context line (document title, heading path, "
+                        "date) to each chunk's indexed text. Returned chunk text is unchanged. "
+                        "Off when omitted. Changing it reindexes on this call."
+                    ),
+                },
+                "context_llm": {
+                    "type": "boolean",
+                    "description": (
+                        "Opt-in. Append one LLM sentence to the extractive context, using "
+                        "OPENROUTER_API_KEY or OPENAI_API_KEY. Implies contextual. Never called "
+                        "when omitted. Errors if credentials are missing."
+                    ),
+                },
+                "toc": {
+                    "type": "boolean",
+                    "description": (
+                        "Opt-in. Build a heading / table-of-contents tree for later "
+                        "toc-constrained retrieval. Does not change default retrieve. "
+                        "Off when omitted."
+                    ),
+                },
                 "store_path": {"type": "string", "default": ".locus"},
             },
             "required": ["path"],
@@ -78,6 +103,51 @@ TOOLS: dict[str, dict] = {
                         "meta": {"type": "object"},
                     },
                     "additionalProperties": False,
+                },
+                "toc": {
+                    "type": "boolean",
+                    "description": (
+                        "Opt-in. Pick likely sections from the heading tree, run BM25 inside them, "
+                        "and fall back to flat BM25 when the tree does not discriminate. Requires "
+                        "the store to have been indexed with toc. Off when omitted."
+                    ),
+                },
+                "store_path": {"type": "string", "default": ".locus"},
+            },
+            "required": ["query"],
+        },
+    },
+    "locus_retrieve_read": {
+        "description": (
+            "Bounded retrieve-then-read loop over locus_retrieve. Each step reads the passages "
+            "and may issue another query; the lists are fused with RRF, so the original query "
+            "is kept. With no LLM, the only refinement is identifier-like tokens found in the "
+            "passages and absent from the question (for example ZX-9). Set llm=true to refine "
+            "with a caller-configured OpenAI-compatible model instead (OPENROUTER_API_KEY or "
+            "OPENAI_API_KEY); that path is off unless you set it, and errors if credentials "
+            "are missing. max_steps is clamped to 8. Read-only unless track is true."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "limit": {"type": "integer", "default": 5},
+                "max_steps": {
+                    "type": "integer", "default": 3,
+                    "description": "Rounds, including the first retrieve. Clamped to 1..8.",
+                },
+                "llm": {
+                    "type": "boolean", "default": False,
+                    "description": "Use the configured LLM to refine queries. Off by default.",
+                },
+                "mode": {"type": "string", "enum": ["bm25", "hybrid"]},
+                "toc": {
+                    "type": "boolean",
+                    "description": "Pass through to each retrieve (heading-tree constraint).",
+                },
+                "track": {
+                    "type": "boolean", "default": False,
+                    "description": "Record the fused hits in the bulletin. Default false.",
                 },
                 "store_path": {"type": "string", "default": ".locus"},
             },

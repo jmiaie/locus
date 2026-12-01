@@ -11,7 +11,7 @@ Retrieval your agent can explain: BM25 and a temporal knowledge graph over your 
 [![CI](https://github.com/jmiaie/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/jmiaie/locus/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-1.3.1-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](https://github.com/jmiaie/locus/blob/main/pyproject.toml)
-[![47 MCP Tools](https://img.shields.io/badge/MCP%20tools-47-blueviolet)](docs/tools.md)
+[![48 MCP Tools](https://img.shields.io/badge/MCP%20tools-48-blueviolet)](docs/tools.md)
 
 [Quick start](#quick-start) &nbsp;·&nbsp;
 [Benchmarks](#benchmarks) &nbsp;·&nbsp;
@@ -78,7 +78,7 @@ claude mcp add locus -- locus mcp --store /path/to/.locus
 
 Same server: `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use the `--store` you configured; a call can still pass `store_path`.
 
-All 47 MCP tools and the four prompts: [docs/tools.md](docs/tools.md). CLI: [CLI reference](#cli-reference). A no-dependency walkthrough in a checkout of this repo: `pip install -e .` then `python examples/mcp_sales_demo.py` (`--keep` leaves the temp store).
+All 48 MCP tools and the four prompts: [docs/tools.md](docs/tools.md). CLI: [CLI reference](#cli-reference). A no-dependency walkthrough in a checkout of this repo: `pip install -e .` then `python examples/mcp_sales_demo.py` (`--keep` leaves the temp store).
 
 ## Why Locus
 
@@ -120,7 +120,7 @@ Locus is three layers — memory, retrieval, and interface — with no layer dep
 │  Interface Layer                                                  │
 │  ┌────────────────┐  ┌──────────────────┐  ┌─────────────────┐  │
 │  │  CLI (locus)   │  │  MCP stdio server│  │  HTTP JSON-RPC  │  │
-│  │  42 commands   │  │  47 tools        │  │  POST /rpc      │  │
+│  │  42 commands   │  │  48 tools        │  │  POST /rpc      │  │
 │  │                │  │  4 prompts       │  │  Bearer token   │  │
 │  │                │  │  resources       │  │  CORS opt-in    │  │
 │  └────────────────┘  └──────────────────┘  └─────────────────┘  │
@@ -236,6 +236,7 @@ so `locus_hot_context` keeps working; pass `track: false` for a pure read).
   endpoint (`locus.llm`, `locus retrieve --llm multi`). Off by default and never imported by the core.
   With `gpt-4o-mini`, HyDE reaches NFCorpus nDCG@10 0.359 (+0.030, significant); none of the three is significant on SciFact.
   Costs about 0.8–2 s and $0.02–0.08 per 1,000 queries. See [LLM query transformations](#llm-query-transformations-optional).
+- **Opt-in structure retrieval** — contextual BM25 (a title / heading-path / date line indexed with each chunk), heading-tree constrained BM25, and a bounded retrieve-then-read loop (`locus_retrieve_read`). All off unless you ask. They do not change the default LongMemEval numbers above. Measured on the bundled harness, a look-alike-section set, a small identifier hop, and BRIGHT pony: [Structure-aware retrieval](docs/structure-retrieval.md).
 
 ### Knowledge Graph
 - **Prose triple extraction** — 14 relation patterns (`leads`, `works_at`, `is_a`, `part_of`, `replaced`, `depends_on`...) auto-run during indexing — no annotation required
@@ -260,7 +261,7 @@ engine.explain(chunk_id, query="authentication")
 This is structurally impossible with vector search. No cosine score has a "why."
 
 ### MCP Integration
-- **47 tools** spanning retrieval, KG operations, reasoning, bulletin management, cluster, evaluation, export, snapshots, annotations and relevance feedback
+- **48 tools** spanning retrieval, KG operations, reasoning, bulletin management, cluster, evaluation, export, snapshots, annotations and relevance feedback
 - **MCP Resources** — all indexed documents browsable as `locus://doc/{path}`
 - **4 MCP Prompts** — live-context templates pre-filled with retrieved knowledge before sending to the model
 - **HTTP transport** — `locus serve` binds `127.0.0.1` by default; any other host requires `--token <secret>`. No CORS headers unless you pass `--cors-origin <origin>`
@@ -424,7 +425,7 @@ with yours.
 
 ## MCP Tools
 
-The full list of all 47 MCP tools, and the four prompts, is in [docs/tools.md](docs/tools.md).
+The full list of all 48 MCP tools, and the four prompts, is in [docs/tools.md](docs/tools.md).
 
 ---
 

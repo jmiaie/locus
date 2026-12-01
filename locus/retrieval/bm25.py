@@ -44,11 +44,16 @@ class BM25Retriever:
 
     def search(
         self, query: str, limit: int = 10, expansion: str | None = None, rm3=None,
+        section_ids: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """Top *limit* chunks for *query*.
 
         expansion: ``None`` (plain BM25) or ``"rm3"`` (pseudo-relevance
         feedback, see :mod:`locus.retrieval.prf`; *rm3* holds its options).
+
+        section_ids: restrict plain BM25 to those parent sections (ToC).
+        Ignored for RM3, which builds its own candidate pool. ``None`` is
+        the whole index.
         """
         if limit <= 0:
             return []
@@ -56,8 +61,8 @@ class BM25Retriever:
             terms = self.corpus.analyze(query)
             if not terms:
                 return []
-            ranked = self.corpus.search_bm25(terms, limit=limit)
-            provenance = "bm25"
+            ranked = self.corpus.search_bm25(terms, limit=limit, section_ids=section_ids)
+            provenance = "toc" if section_ids is not None else "bm25"
         elif expansion == "rm3":
             from .prf import rm3_search
             ranked = rm3_search(self.corpus, query, limit, rm3)

@@ -40,6 +40,8 @@ from .stemmer import stem
 
 logger = logging.getLogger(__name__)
 
+_UNSET = object()
+
 _EXCLUDE = {".locus", ".palace", ".git", ".obsidian", "__pycache__", "node_modules"}
 
 STOPWORDS = frozenset({
@@ -252,6 +254,24 @@ class Corpus:
     );
     CREATE INDEX IF NOT EXISTS idx_section_doc ON sections(doc_path);
 
+    CREATE TABLE IF NOT EXISTS toc_nodes (
+        section_id TEXT PRIMARY KEY,
+        doc_path   TEXT NOT NULL,
+        ordinal    INTEGER NOT NULL,
+        level      INTEGER NOT NULL,
+        heading    TEXT,
+        path       TEXT NOT NULL,
+        parent_id  TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_toc_doc ON toc_nodes(doc_path);
+
+    CREATE TABLE IF NOT EXISTS toc_terms (
+        term       TEXT NOT NULL,
+        section_id TEXT NOT NULL,
+        PRIMARY KEY (term, section_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_toc_term ON toc_terms(term);
+
     CREATE TABLE IF NOT EXISTS meta (
         key   TEXT PRIMARY KEY,
         value TEXT
@@ -274,6 +294,9 @@ class Corpus:
         analyzer: Optional[str] = None,
         chunking: Optional[dict] = None,
         follow_symlinks=None,
+        contextual: Optional[bool] = None,
+        toc: Optional[bool] = None,
+        context_hook=None,
     ):
         self.store_path = Path(store_path)
         #: Symlink policy for directory indexing (see :func:`iter_index_files`).
@@ -294,6 +317,16 @@ class Corpus:
         self._requested_analyzer = analyzer or _env_analyzer()
         self.analyzer: str = self._requested_analyzer or DEFAULT_ANALYZER
         self.backend: str = "legacy"
+        # None keeps the mode stored with the index (off when the key is absent).
+        # Passing False on a store that was built with the option on clears
+        # checksums so the next index() rebuilds without it.
+        self._contextual_request = contextual
+        self._toc_request = toc
+        self._context_hook = context_hook
+        self.context_hook = context_hook
+        self.contextual: bool = False
+        self.contextual_mode: str = "off"
+        self.toc: bool = False
         #: Bumped on every write; lets in-memory caches detect stale data.
         self.generation: int = 0
         self._init_db()
@@ -330,6 +363,7 @@ class Corpus:
                                stored_chunking, self.chunking)
                 conn.execute("UPDATE doc_stats SET checksum = NULL")
             self._meta_set(conn, "chunking", json.dumps(self.chunking, sort_keys=True))
+            self._apply_overlay(conn, bool(has_chunks))
         self._chunker = Chunker.from_config(self.chunking, section_aware=self._section_aware)
 
         want = self._requested_backend or _default_backend()
@@ -375,6 +409,76 @@ class Corpus:
     def _meta_set(conn: sqlite3.Connection, key: str, value: str) -> None:
         conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", (key, value))
 
+    def _want_contextual_mode(self) -> Optional[str]:
+        """Requested contextual mode, or None to keep whatever the store has."""
+        if self._contextual_request is None and self._context_hook is None:
+            return None
+        enabled = bool(self._contextual_request)
+        if self._context_hook is not None and self._contextual_request is not False:
+            enabled = True
+        if not enabled:
+            return "off"
+        return "hook" if self._context_hook is not None else "extractive"
+
+    def _apply_overlay(self, conn: sqlite3.Connection, has_chunks: bool) -> None:
+        """Persist contextual / ToC index flags.
+
+        A missing meta key means off. When the caller did not request a mode
+        (both arguments None), nothing is written, so opening a store to
+        retrieve stays read-only. Turning a flag on or off with chunks already
+        stored clears checksums; the next ``index()`` rebuilds.
+        """
+        stored_c = self._meta_get(conn, "contextual")
+        want_c = self._want_contextual_mode()
+        if want_c is None:
+            self.contextual_mode = stored_c or "off"
+        else:
+            if (stored_c or "off") != want_c and has_chunks:
+                logger.warning(
+                    "Contextual indexing changed (%s -> %s); re-run index() to rebuild",
+                    stored_c or "off", want_c,
+                )
+                conn.execute("UPDATE doc_stats SET checksum = NULL")
+            if stored_c != want_c:
+                self._meta_set(conn, "contextual", want_c)
+            self.contextual_mode = want_c
+        self.contextual = self.contextual_mode != "off"
+        self.context_hook = self._context_hook
+
+        stored_t = self._meta_get(conn, "toc")
+        if self._toc_request is None:
+            self.toc = (stored_t or "0") == "1"
+        else:
+            want_t = "1" if self._toc_request else "0"
+            if (stored_t or "0") != want_t and has_chunks:
+                logger.warning("ToC index changed; re-run index() to rebuild the heading tree")
+                conn.execute("UPDATE doc_stats SET checksum = NULL")
+            if stored_t != want_t:
+                self._meta_set(conn, "toc", want_t)
+            self.toc = want_t == "1"
+
+    def set_overlay(self, *, contextual: Optional[bool] = None, toc: Optional[bool] = None,
+                    context_hook=_UNSET) -> None:
+        """Change index-time contextual BM25 / ToC flags on an open store.
+
+        ``context_hook`` is only replaced when it is passed. A hook implies
+        ``contextual=True`` unless ``contextual=False`` is passed in the same call.
+        """
+        if contextual is not None:
+            self._contextual_request = bool(contextual)
+        if context_hook is not _UNSET:
+            if context_hook is not None and not callable(context_hook):
+                raise TypeError("context_hook must be callable")
+            self._context_hook = context_hook
+            if context_hook is not None and contextual is not False:
+                self._contextual_request = True
+        if toc is not None:
+            self._toc_request = bool(toc)
+        with self._conn() as conn:
+            has_chunks = conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is not None
+            self._apply_overlay(conn, bool(has_chunks))
+        self._invalidate_stats()
+
     def analyze(self, text: str) -> list[str]:
         """Terms for *text* under this store's analyzer (use for queries too)."""
         return analyze(text, self.analyzer)
@@ -407,12 +511,16 @@ class Corpus:
             else:
                 conn.execute("DELETE FROM term_index")
             n = 0
-            cur = conn.execute("SELECT rowid, id, content FROM chunks ORDER BY rowid")
+            cur = conn.execute("SELECT rowid, id, content, metadata FROM chunks ORDER BY rowid")
             batch_fts: list[tuple[int, str]] = []
             batch_terms: list[tuple[str, str, float]] = []
             batch_len: list[tuple[int, int]] = []
-            for rowid, cid, content in cur.fetchall():
-                terms = self.analyze(content)
+            for rowid, cid, content, metadata in cur.fetchall():
+                try:
+                    meta = json.loads(metadata or "{}")
+                except (TypeError, ValueError):
+                    meta = {}
+                terms = self.analyze(self._indexed_text(content, meta))
                 batch_len.append((len(terms), rowid))
                 if backend == "fts5":
                     batch_fts.append((rowid, " ".join(terms)))
@@ -538,8 +646,12 @@ class Corpus:
         for chunk in chunks:
             unique.pop(chunk.id, None)
             unique[chunk.id] = chunk
+        if self.contextual:
+            self._apply_context(list(unique.values()), sections)
         for chunk in unique.values():
             self._store_chunk_conn(conn, chunk)
+        if self.toc:
+            self._store_toc(conn, sections)
         conn.executemany(
             "INSERT OR REPLACE INTO sections (id, doc_path, ordinal, heading, content) VALUES (?, ?, ?, ?, ?)",
             [(sec.id, sec.doc_path, sec.ordinal, sec.heading, sec.content) for sec in sections],
@@ -602,6 +714,11 @@ class Corpus:
         ).fetchall()
         conn.execute("DELETE FROM doc_stats WHERE doc_path = ?", (doc_path,))
         conn.execute("DELETE FROM sections WHERE doc_path = ?", (doc_path,))
+        conn.execute(
+            "DELETE FROM toc_terms WHERE section_id IN (SELECT section_id FROM toc_nodes WHERE doc_path = ?)",
+            (doc_path,),
+        )
+        conn.execute("DELETE FROM toc_nodes WHERE doc_path = ?", (doc_path,))
         if not rows:
             return 0
         if self.backend == "fts5":
@@ -620,8 +737,73 @@ class Corpus:
         # tf stored normalised (count / chunk length), as in Locus <= 1.0.0
         return [(t, chunk_id, c / total) for t, c in sorted(freq.items())]
 
+    @staticmethod
+    def _indexed_text(content: str, metadata: dict | None = None) -> str:
+        """Text that goes into the lexical index.
+
+        With contextual BM25 the extractive (or hook) prefix is part of the
+        indexed text and is not part of ``chunk.content``.
+        """
+        prefix = (metadata or {}).get("context") or ""
+        if prefix:
+            return f"{prefix}\n{content}"
+        return content
+
+    def _apply_context(self, chunks: list[Chunk], sections: list[Section]) -> None:
+        """Set ``metadata['context']`` on each chunk. Stored content is unchanged."""
+        # Imported here so corpus can load without initialising the retrieval package.
+        from ..retrieval.context import (
+            ChunkContext, clean_context, document_title, extractive_context, iso_date,
+        )
+        by_id = {s.id: s for s in sections}
+        for chunk in chunks:
+            sec = by_id.get(chunk.metadata.get("parent_id"))
+            info = ChunkContext(
+                doc_path=chunk.doc_path,
+                title=document_title(chunk.doc_path, chunk.metadata.get("frontmatter") or {}),
+                heading_path=sec.path if sec else "",
+                date=iso_date(chunk.metadata.get("date")),
+                content=chunk.content,
+            )
+            prefix = extractive_context(info)
+            if self.context_hook is not None:
+                try:
+                    extra = clean_context(self.context_hook(info) or "")
+                except Exception:
+                    logger.warning(
+                        "context hook failed for %s; keeping the extractive prefix",
+                        chunk.doc_path, exc_info=True,
+                    )
+                    extra = ""
+                if extra and extra not in prefix:
+                    prefix = clean_context(f"{prefix} {extra}".strip(), limit=600)
+            if prefix:
+                chunk.metadata["context"] = prefix
+
+    def _store_toc(self, conn: sqlite3.Connection, sections: list[Section]) -> None:
+        rows = []
+        term_rows = []
+        for sec in sections:
+            if not sec.path:
+                continue
+            rows.append((sec.id, sec.doc_path, sec.ordinal, sec.level, sec.heading, sec.path, sec.parent_id or ""))
+            for term in dict.fromkeys(self.analyze(sec.path)):
+                term_rows.append((term, sec.id))
+        if rows:
+            conn.executemany(
+                "INSERT OR REPLACE INTO toc_nodes "
+                "(section_id, doc_path, ordinal, level, heading, path, parent_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                rows,
+            )
+        if term_rows:
+            conn.executemany(
+                "INSERT OR REPLACE INTO toc_terms (term, section_id) VALUES (?, ?)",
+                term_rows,
+            )
+
     def _store_chunk_conn(self, conn: sqlite3.Connection, chunk: Chunk) -> None:
-        terms = self.analyze(chunk.content)
+        terms = self.analyze(self._indexed_text(chunk.content, chunk.metadata))
         cur = conn.execute(
             "INSERT OR REPLACE INTO chunks (id, doc_path, content, start_word, metadata, n_tokens) "
             "VALUES (?, ?, ?, ?, ?, ?)",
@@ -650,10 +832,16 @@ class Corpus:
     # BM25 search
     # ------------------------------------------------------------------
 
-    def search_bm25(self, terms: list[str], limit: int = 10) -> list[tuple[str, float]]:
+    def search_bm25(
+        self, terms: list[str], limit: int = 10, section_ids: list[str] | None = None,
+    ) -> list[tuple[str, float]]:
         """
         Rank chunks for the (already analysed, see :meth:`analyze`) query
         *terms* with BM25.
+
+        *section_ids* restricts the ranking to chunks whose parent section is
+        in that set (ToC-constrained retrieval). ``None`` searches the whole
+        index, which is the default path. An empty list matches nothing.
 
         Returns ``[(chunk_id, score), ...]`` sorted by score descending, ties
         broken by index order (chunk rowid; files are indexed in sorted path
@@ -661,19 +849,39 @@ class Corpus:
         """
         if not terms or limit <= 0:
             return []
+        if section_ids is not None and not section_ids:
+            return []
         if self.backend == "fts5":
-            return self._search_fts5(terms, limit)
-        return self._search_legacy(terms, limit)
+            return self._search_fts5(terms, limit, section_ids)
+        return self._search_legacy(terms, limit, section_ids)
 
     _FTS_TOPK = (
         "SELECT rowid, -bm25(chunk_fts) AS s FROM chunk_fts "
         "WHERE chunk_fts MATCH ? ORDER BY s DESC, rowid LIMIT ?"
     )
 
-    def _search_fts5(self, terms: list[str], limit: int) -> list[tuple[str, float]]:
+    def _fill_section_filter(self, conn: sqlite3.Connection, section_ids: list[str]) -> None:
+        conn.execute("CREATE TEMP TABLE IF NOT EXISTS _sec (id TEXT PRIMARY KEY)")
+        conn.execute("DELETE FROM _sec")
+        conn.executemany("INSERT OR IGNORE INTO _sec (id) VALUES (?)", [(s,) for s in section_ids])
+
+    def _search_fts5(
+        self, terms: list[str], limit: int, section_ids: list[str] | None = None,
+    ) -> list[tuple[str, float]]:
         """Top-*limit* chunks by FTS5 ``bm25()``; ties broken by index order (rowid)."""
         with self._conn() as conn:
-            rows = conn.execute(self._FTS_TOPK, (_fts_query(terms), limit)).fetchall()
+            if section_ids is None:
+                rows = conn.execute(self._FTS_TOPK, (_fts_query(terms), limit)).fetchall()
+            else:
+                self._fill_section_filter(conn, section_ids)
+                rows = conn.execute(
+                    "SELECT chunk_fts.rowid, -bm25(chunk_fts) AS s FROM chunk_fts "
+                    "WHERE chunk_fts MATCH ? AND rowid IN ("
+                    "  SELECT c.rowid FROM chunks c "
+                    "  JOIN _sec s ON s.id = json_extract(c.metadata, '$.parent_id')"
+                    ") ORDER BY s DESC, chunk_fts.rowid LIMIT ?",
+                    (_fts_query(terms), limit),
+                ).fetchall()
             if not rows:
                 return []
             ph = ",".join("?" * len(rows))
@@ -699,10 +907,24 @@ class Corpus:
             self._chunk_stats_cache = (n or 0, float(avg or 0.0))
         return self._chunk_stats_cache
 
-    def _search_legacy(self, terms: list[str], limit: int) -> list[tuple[str, float]]:
+    def _chunks_in_sections(self, conn: sqlite3.Connection, section_ids: list[str]) -> set[str]:
+        self._fill_section_filter(conn, section_ids)
+        return {
+            r[0] for r in conn.execute(
+                "SELECT c.id FROM chunks c "
+                "JOIN _sec s ON s.id = json_extract(c.metadata, '$.parent_id')"
+            )
+        }
+
+    def _search_legacy(
+        self, terms: list[str], limit: int, section_ids: list[str] | None = None,
+    ) -> list[tuple[str, float]]:
         with self._conn() as conn:
             N, avgdl = self._chunk_stats(conn)
             if N == 0 or avgdl == 0:
+                return []
+            allowed = self._chunks_in_sections(conn, section_ids) if section_ids is not None else None
+            if allowed is not None and not allowed:
                 return []
             scores: dict[str, float] = {}
             order: dict[str, int] = {}
@@ -719,6 +941,8 @@ class Corpus:
                 if idf <= 0:
                     idf = 1e-6
                 for cid, tf_norm, dl, rowid in rows:
+                    if allowed is not None and cid not in allowed:
+                        continue
                     order[cid] = rowid
                     dl = dl or 0
                     tf = round(tf_norm * dl) if dl else 1
@@ -726,6 +950,65 @@ class Corpus:
                     scores[cid] = scores.get(cid, 0.0) + idf * tf * (BM25_K1 + 1) / denom
         ranked = sorted(scores.items(), key=lambda x: (-x[1], order[x[0]]))
         return ranked[:limit]
+
+    def toc_term_stats(self, terms: list[str]) -> tuple[dict[str, int], int]:
+        """``({term: section count}, total heading nodes)`` for *terms*."""
+        terms = list(dict.fromkeys(terms))
+        if not terms:
+            return {}, 0
+        with self._conn() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM toc_nodes").fetchone()[0] or 0
+            if not total:
+                return {}, 0
+            ph = ",".join("?" * len(terms))
+            df = {
+                r[0]: r[1] for r in conn.execute(
+                    f"SELECT term, COUNT(*) FROM toc_terms WHERE term IN ({ph}) GROUP BY term",
+                    terms,
+                )
+            }
+        return df, int(total)
+
+    def toc_scope(self, terms: list[str], doc_cap: int = 50) -> list[tuple]:
+        """Heading-tree nodes for documents whose path contains any of *terms*.
+
+        Each row is ``(section_id, doc_path, ordinal, level, heading, path,
+        parent_id, frozenset[str])``. Empty when the store has no ToC or
+        nothing matches. At most *doc_cap* documents, the ones that share the
+        most distinct query terms, ties broken by path.
+        """
+        terms = list(dict.fromkeys(terms))
+        if not terms or doc_cap < 1:
+            return []
+        with self._conn() as conn:
+            if conn.execute("SELECT 1 FROM toc_nodes LIMIT 1").fetchone() is None:
+                return []
+            ph = ",".join("?" * len(terms))
+            docs = [r[0] for r in conn.execute(
+                f"SELECT n.doc_path, COUNT(DISTINCT t.term) AS c "
+                f"FROM toc_terms t JOIN toc_nodes n ON n.section_id = t.section_id "
+                f"WHERE t.term IN ({ph}) "
+                f"GROUP BY n.doc_path ORDER BY c DESC, n.doc_path LIMIT ?",
+                [*terms, doc_cap],
+            ).fetchall()]
+            if not docs:
+                return []
+            ph2 = ",".join("?" * len(docs))
+            node_rows = conn.execute(
+                f"SELECT section_id, doc_path, ordinal, level, heading, path, parent_id "
+                f"FROM toc_nodes WHERE doc_path IN ({ph2}) ORDER BY doc_path, ordinal",
+                docs,
+            ).fetchall()
+            termmap: dict[str, set[str]] = {r[0]: set() for r in node_rows}
+            ids = list(termmap)
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                ph3 = ",".join("?" * len(part))
+                for sid, term in conn.execute(
+                    f"SELECT section_id, term FROM toc_terms WHERE section_id IN ({ph3})", part
+                ):
+                    termmap[sid].add(term)
+        return [(*row, frozenset(termmap.get(row[0], ()))) for row in node_rows]
 
     # ------------------------------------------------------------------
     # Retrieval helpers

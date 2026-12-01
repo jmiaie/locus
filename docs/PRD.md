@@ -51,7 +51,7 @@ data in the repository.
 | Retrieval | Six signals (BM25, KG, link walk, structural, recency, link popularity) fused with weighted RRF; query-intent routing | `locus/core.py`, `locus/retrieval/` |
 | Explainability | `explain(chunk_id, query)` returns matched terms, entities and a narrative | `LocusEngine.explain` |
 | Temporal KG | Triples with `valid_from` / `valid_to`, `as_of` queries, contradiction detection, aliases | `locus/memory/knowledge_graph.py` |
-| MCP | 47 tools (`locus/mcp/tools.py`), 4 prompts, `locus://doc/` resources; stdio and HTTP JSON-RPC | `locus/mcp/` |
+| MCP | 48 tools (`locus/mcp/tools.py`), 4 prompts, `locus://doc/` resources; stdio and HTTP JSON-RPC | `locus/mcp/` |
 | OMPA bridge | Indexes vault markdown and copies `.palace/knowledge_graph.sqlite3` triples into the Locus KG | `locus/bridge/ompa.py` |
 | Benchmarks | BEIR SciFact/NFCorpus (nDCG@10 with CIs vs `rank_bm25`), synthetic scaling to 100k docs, Engineering Wiki and simple synthetic corpora | `locus/bench/`, `benchmarks/` |
 | Tests | 301 tests, CI on Python 3.11 to 3.13 | `tests/`, `.github/workflows/ci.yml` |
@@ -183,7 +183,7 @@ For LongMemEval: recall@k of the evidence sessions.
 | Public benchmarks show Locus below `rank_bm25` (it already is on the synthetic wiki MRR) | Weakens the pitch | Publish anyway; lead with explainability; tune RRF weights per intent with the public data |
 | OMPA changes its KG schema | Bridge breaks | Version check (done); OMPA's proposed contract doc `docs/kg-schema-v1.md` and a shared fixture; track OMPA releases |
 | Locus KG drifts from OMPA's after edits | Stale or contradictory answers | US6 incremental sync; document that `.locus/` is rebuildable |
-| 47 tools overwhelm an agent's tool list | Worse tool choice, larger prompts | Q3: consider a "bundle profile" exposing a smaller tool set |
+| 48 tools overwhelm an agent's tool list | Worse tool choice, larger prompts | Q3: consider a "bundle profile" exposing a smaller tool set |
 | HTTP transport misused on a network | Data exposure | Secure defaults (done); document reverse-proxy + TLS for remote use |
 | `server.json` needs a release that contains the `mcp-name` marker and `locus-rag` script | Registry rejects it until then | Ship in the next patch release |
 
