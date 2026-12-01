@@ -19,6 +19,16 @@ Optional, off by default (no behaviour change unless enabled):
   - ``temporal=True`` — date-aware ranking: documents whose frontmatter
     ``date`` lies in a window the query refers to ("two weeks ago", "last
     Friday") are boosted (see :mod:`locus.retrieval.temporal`).
+  - ``contextual=True`` — at index time, prepend a short extractive context
+    line (title, heading path, date) to the BM25 text. Returned chunk text
+    is unchanged. An optional ``context_hook`` may append a sentence; it is
+    never required. See :mod:`locus.retrieval.context`.
+  - ``toc=True`` — index a heading tree and, by default, run BM25 inside the
+    sections whose headings the query distinguishes, falling back to flat
+    BM25. ``retrieve(..., toc=False)`` forces the flat path. See
+    :mod:`locus.retrieval.toc`.
+  - :meth:`retrieve_read` — bounded retrieve-then-read loop. Heuristic with
+    no LLM; pass ``llm=`` to use a caller-provided model.
 
 ``mode="bm25"`` (the default) returns stage 1 only.  On the public BEIR
 SciFact and NFCorpus test sets the stage-2 re-rank did not significantly
@@ -55,6 +65,8 @@ from .retrieval.prf import RM3Config
 from .retrieval.temporal import parse_doc_date, parse_relative_windows, time_window_boost, to_date
 from .retrieval.classifier import classify_query, INTENT_WEIGHTS, QueryIntent
 from .retrieval.streaming import StreamingConfig, StreamingRetriever
+from .retrieval.toc import TOC_K, constrained_bm25, matching_sections
+from .retrieval.agentic import ReadResult, retrieve_read
 from .context.bulletin import ContextBulletin
 from .context.budget import ContextBudget
 from .hooks import LocusHooks
@@ -66,6 +78,8 @@ from .annotations import AnnotationStore
 from .feedback import RelevanceFeedback
 
 logger = logging.getLogger(__name__)
+
+_UNSET = object()
 
 __version__ = "1.3.1"
 
@@ -88,6 +102,8 @@ RERANK_SIGNALS = ("kg", "links", "structural", "recency", "link_pop")
 RERANK_DEPTH = 100
 #: Candidate chunks examined by the optional date-aware (temporal) ranking.
 TEMPORAL_DEPTH = 300
+#: Heading nodes opened by ``retrieve(..., toc=True)`` before BM25.
+TOC_SECTIONS = TOC_K
 #: Multiplier on all stage-2 signal weights relative to BM25.  Selected on the
 #: same dev splits from {0.1, 0.25, 0.5, 1.0}; larger values hurt nDCG there.
 #: Corpora rich in wikilinks/frontmatter may prefer a larger value.
@@ -129,6 +145,9 @@ class LocusEngine:
         follow_symlinks=None,
         temporal: bool = False,
         temporal_depth: int = TEMPORAL_DEPTH,
+        contextual: bool | None = None,
+        toc: bool | None = None,
+        context_hook=None,
     ):
         """
         chunking: chunk size/overlap/heading-context/boundary options (see
@@ -146,6 +165,17 @@ class LocusEngine:
         temporal: default for ``retrieve(..., temporal=)`` (off).  Date-aware
         ranking over the top *temporal_depth* candidate chunks; see
         :mod:`locus.retrieval.temporal`.
+        contextual: index-time context prefix (see :mod:`locus.retrieval.context`).
+        ``None`` (default) leaves the store as it was built — off for a new
+        store — and does not rewrite it. ``True`` / ``False`` turn it on or
+        off; the next ``index()`` rebuilds changed files.
+        context_hook: optional ``callable(ChunkContext) -> str`` appended to
+        the extractive prefix. Implies ``contextual=True`` unless you pass
+        ``contextual=False``. Never called when contextual indexing is off.
+        toc: ``True`` builds the heading tree at index time and makes
+        ``retrieve`` use it unless a call passes ``toc=False``. ``None``
+        leaves the stored tree alone and keeps flat BM25 as the retrieve
+        default. See :mod:`locus.retrieval.toc`.
         """
         self.store_path = Path(store_path)
         self.store_path.mkdir(parents=True, exist_ok=True)
@@ -162,7 +192,14 @@ class LocusEngine:
         self.corpus = Corpus(
             self.store_path / "corpus", section_aware=True, backend=index_backend, analyzer=analyzer,
             chunking=chunking, follow_symlinks=follow_symlinks,
+            contextual=contextual, toc=toc, context_hook=context_hook,
         )
+        self.contextual = self.corpus.contextual
+        # Retrieve uses the tree only when this engine was asked to (toc=True)
+        # or a call passes toc=True. Indexing the tree does not by itself
+        # change retrieve().
+        self.use_toc = toc is True
+        self.toc_sections = TOC_SECTIONS
         self.rm3 = RM3Config.from_value(rm3)
         self.reranker = reranker
         if reranker is not None and callable(getattr(reranker, "bind", None)):
@@ -208,6 +245,25 @@ class LocusEngine:
     def set_hooks(self, hooks: "LocusHooks") -> None:
         """Replace the engine's hook registry."""
         self._hooks = hooks
+
+    def set_index_options(self, *, contextual: bool | None = None, toc: bool | None = None,
+                          context_hook=_UNSET) -> None:
+        """Turn contextual BM25 or the heading tree on or off for the next ``index()``.
+
+        Does not change the default of ``retrieve`` (pass ``toc=`` there).
+        A hook implies contextual indexing unless ``contextual=False``.
+        Changing a flag clears checksums when the store already has documents.
+        """
+        kwargs = {}
+        if contextual is not None:
+            kwargs["contextual"] = contextual
+        if toc is not None:
+            kwargs["toc"] = toc
+        if context_hook is not _UNSET:
+            kwargs["context_hook"] = context_hook
+        self.corpus.set_overlay(**kwargs)
+        self.contextual = self.corpus.contextual
+        self._invalidate_cache()
 
     def _fire(self, event: str, **data) -> None:
         self._hooks.fire(event, self, **data)
@@ -293,6 +349,7 @@ class LocusEngine:
         rerank: bool | None = None,
         temporal: bool | None = None,
         reference_date=None,
+        toc: bool | None = None,
     ) -> list[ScoredChunk]:
         """
         Retrieve the top *limit* chunks for *query*.
@@ -317,6 +374,13 @@ class LocusEngine:
         default today) and documents whose frontmatter ``date`` falls in that
         window are boosted by RRF.  Duration ranges ("past few months") are
         ignored.  Queries without such a reference are unaffected.
+
+        toc: constrain BM25 to sections picked from the heading tree, then
+        fall back to flat BM25 when the tree does not discriminate or the
+        constrained search is empty (see :mod:`locus.retrieval.toc`).
+        ``None`` uses the engine default (``toc=True`` at construction, off
+        otherwise). Requires the store to have been indexed with the tree;
+        otherwise this is flat BM25. Not combined with ``expansion="rm3"``.
 
         filters: restrict results by document metadata: path glob, type, tags,
         date range, point-in-time ``as_of`` (respects ``supersedes``) and custom
@@ -364,6 +428,9 @@ class LocusEngine:
         rr = self.reranker if (rerank is None or rerank) else None
         if temporal is None:
             temporal = self.temporal
+        toc_on = self.use_toc if toc is None else bool(toc)
+        if expansion is not None:
+            toc_on = False
         windows = []
         if temporal:
             ref = to_date(reference_date) if reference_date is not None else _today()
@@ -377,7 +444,8 @@ class LocusEngine:
             ) + (("|f:" + mfilter.key()) if mfilter else "") + (
                 f"|x:rm3:{rm3cfg.key()}" if expansion else "") + (f"|p:{parent}" if parent else "") + (
                 f"|r:{rr.key()}" if rr is not None else "") + (
-                f"|t:{self.temporal_depth}:" + ";".join(f"{a}/{b}" for a, b in windows) if windows else "")
+                f"|t:{self.temporal_depth}:" + ";".join(f"{a}/{b}" for a, b in windows) if windows else "") + (
+                f"|toc:{self.toc_sections}" if toc_on else "")
             if key in self._query_cache:
                 self._cache_hits += 1
                 fused = self._query_cache[key]
@@ -388,11 +456,17 @@ class LocusEngine:
             self._fire("pre_retrieve", query=query, limit=limit)
             if mode == "bm25":
                 def base(n: int) -> list[ScoredChunk]:
+                    if toc_on:
+                        constrained = constrained_bm25(self, query, n, k=self.toc_sections)
+                        if constrained is not None:
+                            return constrained
                     return self._bm25.search(query, limit=n, expansion=expansion, rm3=rm3cfg)
             else:
+                section_ids = matching_sections(self.corpus, query, k=self.toc_sections) if toc_on else None
+
                 def base(n: int) -> list[ScoredChunk]:
                     return self._hybrid(query, limit=n, as_of=as_of, intent=intent, signals=sig,
-                                        expansion=expansion, rm3=rm3cfg)
+                                        expansion=expansion, rm3=rm3cfg, section_ids=section_ids)
             if rr is not None:
                 first = base
 
@@ -540,9 +614,15 @@ class LocusEngine:
         signals: tuple[str, ...] = RERANK_SIGNALS,
         expansion: str | None = None,
         rm3: RM3Config | None = None,
+        section_ids: list[str] | None = None,
     ) -> list[ScoredChunk]:
         """BM25 candidate pool re-ranked by the stage-2 signals (read-only)."""
-        pool = self._bm25.search(query, limit=max(limit, self.rerank_depth), expansion=expansion, rm3=rm3)
+        pool_limit = max(limit, self.rerank_depth)
+        pool = self._bm25.search(
+            query, limit=pool_limit, expansion=expansion, rm3=rm3, section_ids=section_ids,
+        )
+        if section_ids and not pool:
+            pool = self._bm25.search(query, limit=pool_limit, expansion=expansion, rm3=rm3)
         if not pool:
             return []
         # Best-ranked pool chunk per document: doc-level signals vote for it.
@@ -980,6 +1060,8 @@ class LocusEngine:
             "links_in_chunk": chunk.metadata.get("links", []),
             "frontmatter": fm,
         }
+        if chunk.metadata.get("context"):
+            result["index_context"] = chunk.metadata["context"]
 
         signals: list[str] = []
 
@@ -995,7 +1077,8 @@ class LocusEngine:
             ]
             if matched:
                 result["bm25_matched_terms"] = matched
-                signals.append(f"BM25: terms [{', '.join(matched)}] appear in this chunk")
+                where = "this chunk's index text" if chunk.metadata.get("context") else "this chunk"
+                signals.append(f"BM25: terms [{', '.join(matched)}] appear in {where}")
 
             # KG — which query entities link to this document?
             query_entities = once("entities", lambda: extract_query_entities(query))
@@ -1244,6 +1327,19 @@ class LocusEngine:
         if track:
             self._track(fused, label="multi")
         return fused
+
+    def retrieve_read(
+        self, query: str, limit: int = 5, max_steps: int = 3, llm=None, **kwargs,
+    ) -> ReadResult:
+        """Bounded retrieve-then-read loop over :meth:`retrieve`.
+
+        With no *llm*, a heuristic follows identifier-like tokens in the
+        passages (``ZX-9``) and fuses each step with RRF. Pass
+        ``llm(question, hits) -> str | None`` to refine with a model you
+        supply; return None or ``DONE`` to stop. *max_steps* is at least 1
+        and at most 8. See :mod:`locus.retrieval.agentic`.
+        """
+        return retrieve_read(self, query, limit=limit, max_steps=max_steps, llm=llm, **kwargs)
 
     def timeline(self, entity: str, as_of: str = None) -> dict:
         """Return all KG facts for *entity* sorted chronologically by valid_from.

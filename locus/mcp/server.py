@@ -107,6 +107,18 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
         engine = resolved
 
         if name == "locus_index":
+            if arguments.get("context_llm"):
+                from ..llm import LLMError, OpenAICompatibleClient
+                from ..retrieval.context import llm_context_hook
+                try:
+                    client = OpenAICompatibleClient.from_env()
+                except LLMError as exc:
+                    return {"error": str(exc)}
+                engine.set_index_options(contextual=True, context_hook=llm_context_hook(client))
+            elif "contextual" in arguments:
+                engine.set_index_options(contextual=bool(arguments["contextual"]))
+            if "toc" in arguments:
+                engine.set_index_options(toc=bool(arguments["toc"]))
             return engine.index(arguments["path"], pattern=arguments.get("pattern", "**/*.md"))
 
         if name == "locus_retrieve":
@@ -114,6 +126,9 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
             raw_intent = arguments.get("intent")
             intent = QueryIntent(raw_intent) if raw_intent else None
             full_content = bool(arguments.get("full_content", False))
+            extra = {}
+            if "toc" in arguments:
+                extra["toc"] = bool(arguments["toc"])
             chunks = engine.retrieve(
                 query=arguments["query"],
                 limit=min(int(arguments.get("limit", 5)), 20),
@@ -125,6 +140,7 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                 filters=arguments.get("filters") or None,
                 expansion=arguments.get("expansion") or None,
                 parent=arguments.get("parent") or None,
+                **extra,
             )
             return {
                 "intent": intent.value if intent else "auto",
@@ -141,6 +157,53 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                     for c in chunks
                 ],
             }
+
+        if name == "locus_retrieve_read":
+            llm = None
+            if arguments.get("llm"):
+                from ..llm import LLMError, OpenAICompatibleClient
+                try:
+                    client = OpenAICompatibleClient.from_env()
+                except LLMError as exc:
+                    return {"error": str(exc)}
+
+                def llm(question, hits, _client=client):
+                    passages = "\n\n".join(
+                        f"[{i}] {h.doc_path}: {(h.content or '')[:500]}"
+                        for i, h in enumerate(hits[:4], 1)
+                    ) or "(no passages)"
+                    system = (
+                        "You refine a lexical search. Given the question and the passages, "
+                        "reply DONE if they already contain the answer. Otherwise reply with "
+                        "ONE short keyword query that would find the missing fact. No explanation."
+                    )
+                    text = _client.chat(
+                        [{"role": "system", "content": system},
+                         {"role": "user", "content": f"Question: {question}\n\nPassages:\n{passages}"}],
+                        max_tokens=64,
+                    )
+                    return text
+
+            extra = {}
+            if "toc" in arguments:
+                extra["toc"] = bool(arguments["toc"])
+            if arguments.get("mode"):
+                extra["mode"] = arguments["mode"]
+            try:
+                result = engine.retrieve_read(
+                    query=arguments["query"],
+                    limit=min(int(arguments.get("limit", 5)), 20),
+                    max_steps=int(arguments.get("max_steps", 3)),
+                    llm=llm,
+                    track=bool(arguments.get("track", False)),
+                    **extra,
+                )
+            except ValueError as exc:
+                return {"error": str(exc)}
+            out = result.to_dict()
+            for row in out["results"]:
+                row["content"] = row["content"][:600]
+            return out
 
         if name == "locus_explain":
             return engine.explain(

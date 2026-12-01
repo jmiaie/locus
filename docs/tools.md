@@ -1,6 +1,6 @@
 # MCP tools
 
-Full reference for the 47 MCP tools and the four prompts.
+Full reference for the 48 MCP tools and the four prompts.
 
 Register the server with:
 
@@ -13,12 +13,13 @@ That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus
 ## MCP Tools
 
 <details>
-<summary><strong>All 47 tools</strong></summary>
+<summary><strong>All 48 tools</strong></summary>
 
 | Tool | Description |
 |:---|:---|
-| `locus_index` | Index a file or directory; skips unchanged files |
-| `locus_retrieve` | BM25 retrieval (FTS5) with optional hybrid re-rank — returns chunks with provenance tags |
+| `locus_index` | Index a file or directory; skips unchanged files. Opt-in `contextual` (extractive BM25 prefix; `context_llm` appends one LLM sentence) and `toc` (heading tree) |
+| `locus_retrieve` | BM25 retrieval (FTS5) with optional hybrid re-rank — returns chunks with provenance tags. Opt-in `toc` constrains BM25 to heading-tree sections |
+| `locus_retrieve_read` | Bounded retrieve-then-read loop over `locus_retrieve` (heuristic, or an optional caller-configured LLM). Fuses steps with RRF |
 | `locus_explain` | Explain *why* a chunk was retrieved for a query |
 | `locus_add_fact` | Add a temporal KG triple (subject–predicate–object) |
 | `locus_query_entity` | Query all KG facts about an entity; supports `as_of` |

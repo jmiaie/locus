@@ -65,6 +65,9 @@ Extras:     LocusWatcher · LocusEval · OMPABridge · LocusDoctor · KGExporter
 | `locus/memory/chunker.py` | `Chunker` — section-aware + word-count splitting |
 | `locus/memory/extractor.py` | `extract_triples_from_text()` — prose triple extraction |
 | `locus/retrieval/bm25.py` | `BM25Retriever` — IDF-cached, batch chunk fetch |
+| `locus/retrieval/context.py` | Opt-in extractive context prefix for contextual BM25 |
+| `locus/retrieval/toc.py` | Opt-in heading-tree constrained BM25 |
+| `locus/retrieval/agentic.py` | Opt-in bounded retrieve-then-read loop |
 | `locus/retrieval/fusion.py` | `rrf_fuse()` — weighted Reciprocal Rank Fusion |
 | `locus/retrieval/classifier.py` | `classify_query()` → `QueryIntent` |
 | `locus/context/bulletin.py` | `ContextBulletin` — tiered, SQLite-persistent |

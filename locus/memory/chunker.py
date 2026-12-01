@@ -63,15 +63,19 @@ def _extract_entities(text: str) -> list[str]:
 
 def _split_sections(body: str) -> list[tuple[str, str]]:
     """Split body text into (heading, content) pairs at markdown headings."""
-    return [(h, c) for h, c, _ in _split_sections_tree(body)]
+    return [(h, c) for h, c, _, _ in _split_sections_tree(body)]
 
 
-def _split_sections_tree(body: str) -> list[tuple[str, str, list[str]]]:
-    """Like :func:`_split_sections`, plus each section's heading path
-    (ancestor headings by level, then its own heading)."""
+def _split_sections_tree(body: str) -> list[tuple[str, str, list[str], int]]:
+    """Like :func:`_split_sections`, plus each section's heading path and level.
+
+    The path is the ancestor headings by level, then this heading. The level
+    is 0 for the preamble before the first heading and 1–6 for ``#``–``######``.
+    """
     lines = body.splitlines()
-    sections: list[tuple[str, str, list[str]]] = []
+    sections: list[tuple[str, str, list[str], int]] = []
     current_heading = ""
+    current_level = 0
     current_path: list[str] = []
     current_lines: list[str] = []
     stack: list[tuple[int, str]] = []
@@ -80,9 +84,10 @@ def _split_sections_tree(body: str) -> list[tuple[str, str, list[str]]]:
         m = re.match(r"^(#{1,6})\s+.", line)
         if m:
             if current_lines or current_heading:
-                sections.append((current_heading, "\n".join(current_lines).strip(), current_path))
+                sections.append((current_heading, "\n".join(current_lines).strip(), current_path, current_level))
             level = len(m.group(1))
             current_heading = re.sub(r"^#{1,6}\s+", "", line).strip()
+            current_level = level
             while stack and stack[-1][0] >= level:
                 stack.pop()
             stack.append((level, current_heading))
@@ -92,7 +97,7 @@ def _split_sections_tree(body: str) -> list[tuple[str, str, list[str]]]:
             current_lines.append(line)
 
     if current_lines or current_heading:
-        sections.append((current_heading, "\n".join(current_lines).strip(), current_path))
+        sections.append((current_heading, "\n".join(current_lines).strip(), current_path, current_level))
 
     return sections
 
@@ -133,12 +138,21 @@ def normalize_chunking(cfg: dict | None) -> dict:
 
 @dataclass
 class Section:
-    """A parent unit: one heading section (or the whole body when it has none)."""
+    """A parent unit: one heading section (or the whole body when it has none).
+
+    ``level``, ``path`` and ``parent_id`` describe the heading tree. They are
+    not written to the ``sections`` table; the opt-in ToC index reads them
+    while a file is being indexed. Defaults keep ``Section(*row)`` working for
+    the five stored columns.
+    """
     id: str
     doc_path: str
     ordinal: int
     heading: str
     content: str
+    level: int = 0
+    path: str = ""
+    parent_id: str = ""
 
 
 class Chunker:
@@ -219,14 +233,26 @@ class Chunker:
         sections: list[Section] = []
         chunks: list[Chunk] = []
         if self.section_aware and has_headings:
-            for heading, content, hpath in _split_sections_tree(body):
+            # level -> section id of the nearest kept ancestor. An empty id is a
+            # heading that produced no chunk (too short); children skip past it.
+            ancestor: list[tuple[int, str]] = []
+            for heading, content, hpath, level in _split_sections_tree(body):
                 if not content.strip() and not heading:
                     continue
                 full = f"{heading}\n\n{content}".strip() if heading else content.strip()
                 sec = self._section(source, len(sections), heading, full)
+                sec.level = level
+                sec.path = " > ".join(p for p in hpath if p)
+                for lv, sid in reversed(ancestor):
+                    if lv < level and sid:
+                        sec.parent_id = sid
+                        break
                 n_before = len(chunks)
                 if len(full.split()) <= self.chunk_words and not self.heading_context:
                     if len(full) < 10:
+                        while ancestor and ancestor[-1][0] >= level:
+                            ancestor.pop()
+                        ancestor.append((level, ""))
                         continue
                     cid = hashlib.sha256(f"{source}:section:{heading}".encode()).hexdigest()[:16]
                     chunks.append(self._chunk(cid, source, full, 0, meta, heading, sec, (0, len(full))))
@@ -239,8 +265,12 @@ class Chunker:
                                                 single_id=f"{source}:section:{heading}"))
                 else:
                     chunks.extend(self._windows(full, source, meta, heading, sec))
-                if len(chunks) > n_before:
+                kept = len(chunks) > n_before
+                if kept:
                     sections.append(sec)
+                while ancestor and ancestor[-1][0] >= level:
+                    ancestor.pop()
+                ancestor.append((level, sec.id if kept else ""))
             return chunks, sections
 
         stripped = body.strip()

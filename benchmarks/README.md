@@ -22,6 +22,8 @@ quality numbers are unaffected by load.
 
 **Not measured yet:** LongMemEval results for the LLM transforms. No numbers are claimed for them.
 
+**Opt-in structure retrieval (contextual BM25, heading-tree BM25, retrieve-then-read).** Not part of the default path and not a change to the numbers above. Harness comparison, a look-alike-section set, an identifier hop, and BRIGHT pony are written up in [`docs/structure-retrieval.md`](../docs/structure-retrieval.md). Re-run with `python benchmarks/structure_eval.py` and, for BRIGHT pony, `python benchmarks/bright_pony.py`.
+
 ---
 
 ## 1. Public datasets (BEIR)

@@ -51,6 +51,12 @@ def main() -> None:
                          help="Prefix every chunk with its heading path")
     p_index.add_argument("--boundaries", choices=["words", "lines"], default=None,
                          help="End windows at line breaks when possible (lines) or fixed word counts (words)")
+    p_index.add_argument("--contextual", action="store_true",
+                         help="Opt-in: index a title/heading/date prefix with each chunk (BM25 only)")
+    p_index.add_argument("--context-llm", action="store_true",
+                         help="Opt-in: also append one LLM context sentence (needs an API key)")
+    p_index.add_argument("--toc", action="store_true",
+                         help="Opt-in: build a heading tree for --toc retrieval")
 
     p_ret = sub.add_parser("retrieve", help="Retrieve context for a query")
     p_ret.add_argument("query")
@@ -74,6 +80,14 @@ def main() -> None:
     p_ret.add_argument("--llm", choices=["rewrite", "multi", "hyde"], default=None,
                        help="Optional LLM query transformation (needs OPENROUTER_API_KEY or "
                             "OPENAI_API_KEY[/OPENAI_BASE_URL]; makes network calls)")
+    p_ret.add_argument("--toc", action="store_true",
+                       help="Opt-in: BM25 inside heading-tree sections, else flat BM25")
+    p_ret.add_argument("--read", action="store_true",
+                       help="Opt-in: retrieve-then-read loop (heuristic; bounded)")
+    p_ret.add_argument("--read-steps", type=int, default=3,
+                       help="Max retrieve-then-read steps when --read is set (1-8, default 3)")
+    p_ret.add_argument("--read-llm", action="store_true",
+                       help="With --read, refine queries via the configured LLM instead of the heuristic")
     g = p_ret.add_argument_group("metadata filters (applied to the source document)")
     g.add_argument("--path", action="append", default=None, metavar="GLOB",
                    help="Only docs whose path matches GLOB (repeatable: any)")
@@ -340,13 +354,66 @@ def main() -> None:
     # Engine commands
     # ----------------------------------------------------------------
     if args.cmd == "index":
+        if args.contextual or args.context_llm or args.toc:
+            opts = {}
+            if args.context_llm:
+                from .llm import LLMError, OpenAICompatibleClient
+                from .retrieval.context import llm_context_hook
+                try:
+                    client = OpenAICompatibleClient.from_env()
+                except LLMError as exc:
+                    raise SystemExit(f"LLM error: {exc}")
+                opts["contextual"] = True
+                opts["context_hook"] = llm_context_hook(client)
+            elif args.contextual:
+                opts["contextual"] = True
+            if args.toc:
+                opts["toc"] = True
+            engine.set_index_options(**opts)
         print(json.dumps(engine.index(args.path, pattern=args.pattern), indent=2))
 
     elif args.cmd == "reindex":
         print(json.dumps(engine.reindex(backend=args.backend, analyzer=args.analyzer), indent=2))
 
     elif args.cmd == "retrieve":
-        if args.llm:
+        if args.read and args.llm:
+            raise SystemExit("--read and --llm are separate opt-ins; use --read-llm to refine the read loop")
+        toc_kw = {"toc": True} if args.toc else {}
+        read_steps = None
+        if args.read:
+            reader = None
+            if args.read_llm:
+                from .llm import LLMError, OpenAICompatibleClient
+                try:
+                    client = OpenAICompatibleClient.from_env()
+                except LLMError as exc:
+                    raise SystemExit(f"LLM error: {exc}")
+
+                def reader(question, hits, _client=client):
+                    passages = "\n\n".join(
+                        f"[{i}] {h.doc_path}: {(h.content or '')[:500]}"
+                        for i, h in enumerate(hits[:4], 1)
+                    ) or "(no passages)"
+                    return _client.chat(
+                        [{"role": "system", "content": (
+                            "You refine a lexical search. Reply DONE if the passages answer the "
+                            "question. Otherwise reply with ONE short keyword query. No explanation."
+                        )},
+                         {"role": "user", "content": f"Question: {question}\n\nPassages:\n{passages}"}],
+                        max_tokens=64,
+                    )
+
+            try:
+                read = engine.retrieve_read(
+                    query=args.query, limit=args.limit, max_steps=args.read_steps, llm=reader,
+                    as_of=args.as_of, use_links=not args.no_links, mode=args.mode, track=args.track,
+                    filters=_cli_filters(args), expansion=args.expand, parent=args.parent, **toc_kw,
+                )
+            except ValueError as exc:
+                raise SystemExit(str(exc))
+            chunks = read.chunks
+            read_steps = read.steps
+        elif args.llm:
             from .llm import LLMError, OpenAICompatibleClient, llm_retrieve
             try:
                 client = OpenAICompatibleClient.from_env()
@@ -368,7 +435,11 @@ def main() -> None:
                 filters=_cli_filters(args),
                 expansion=args.expand,
                 parent=args.parent,
+                **toc_kw,
             )
+        if read_steps is not None and not args.raw:
+            for step in read_steps:
+                print(f"[read {step.step}] {step.query}  ({step.note})", file=sys.stderr)
         if args.raw:
             print(json.dumps([
                 {"chunk_id": c.chunk_id, "doc_path": c.doc_path,
