@@ -3585,7 +3585,7 @@ def test_beir_embedding_baseline_is_an_honest_stub(tmp_path):
 
 
 # -----------------------------------------------------------------------
-# Docs stay honest — counts in README / server.json match the code
+# Docs stay honest — counts in README / docs/tools.md / server.json match the code
 # -----------------------------------------------------------------------
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -3598,9 +3598,20 @@ def test_readme_tool_count_matches_registry():
     counts = {int(n) for n in re.findall(r"(?<![%\w])(\d+)\s*(?:MCP\s+)?tools\b", readme, re.I)}
     counts |= {int(n) for n in re.findall(r"MCP%20tools-(\d+)", readme)}
     assert counts == {len(TOOLS)}
-    section = readme.split("## MCP Tools", 1)[1].split("### MCP Prompts", 1)[0]
+    assert "docs/tools.md" in readme
+    tools_doc = (_ROOT / "docs" / "tools.md").read_text(encoding="utf-8")
+    doc_counts = {int(n) for n in re.findall(r"(?<![%\w])(\d+)\s*(?:MCP\s+)?tools\b", tools_doc, re.I)}
+    assert doc_counts == {len(TOOLS)}
+    section = tools_doc.split("## MCP Tools", 1)[1].split("### MCP Prompts", 1)[0]
     table_tools = set(re.findall(r"^\| `(locus_\w+)` \|", section, re.M))
     assert table_tools == set(TOOLS)
+    prompts = set(re.findall(r"^\| `(locus_\w+)` \|", tools_doc.split("### MCP Prompts", 1)[1], re.M))
+    assert prompts == {
+        "locus_research",
+        "locus_entity_summary",
+        "locus_timeline",
+        "locus_contradiction_analysis",
+    }
 
 
 def test_readme_version_matches_code():

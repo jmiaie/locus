@@ -1,0 +1,79 @@
+# MCP tools
+
+Full reference for the 47 MCP tools and the four prompts.
+
+Register the server with:
+
+```bash
+claude mcp add locus -- locus mcp --store /path/to/.locus
+```
+
+That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use that store unless a call passes `store_path`.
+
+## MCP Tools
+
+<details>
+<summary><strong>All 47 tools</strong></summary>
+
+| Tool | Description |
+|:---|:---|
+| `locus_index` | Index a file or directory; skips unchanged files |
+| `locus_retrieve` | BM25 retrieval (FTS5) with optional hybrid re-rank — returns chunks with provenance tags |
+| `locus_explain` | Explain *why* a chunk was retrieved for a query |
+| `locus_add_fact` | Add a temporal KG triple (subject–predicate–object) |
+| `locus_query_entity` | Query all KG facts about an entity; supports `as_of` |
+| `locus_kg_stats` | Triple count, entity count, source count |
+| `locus_kg_traverse` | BFS graph walk from a starting entity |
+| `locus_kg_match` | Wildcard pattern match (`*` matches any) |
+| `locus_contradictions` | Find conflicting triples (same predicate, different objects) |
+| `locus_add_alias` | Register entity alias → canonical mapping |
+| `locus_suggest_aliases` | Suggest entity name pairs that may be duplicates |
+| `locus_hot_context` | Get the hot-tier bulletin board for context injection |
+| `locus_promote` | Pin a chunk to Tier 0 (never auto-archived) |
+| `locus_session_start` | Warm open: corpus + KG + bulletin stats + hot context |
+| `locus_wrap_up` | Session close: tick bulletin decay, return summary |
+| `locus_status` | Full store status: corpus, KG, bulletin, budget, resolver |
+| `locus_forget` | Remove a document from the corpus |
+| `locus_sync` | Full reindex: wipe and rebuild from directory |
+| `locus_doctor` | Health diagnostics — PASS / WARN / FAIL per check |
+| `locus_export_kg` | Export KG to GraphML / JSONL / DOT |
+| `locus_ingest_ompa` | Import an OMPA vault (markdown + KG triples) |
+| `locus_benchmark` | Recall@K + MRR evaluation against a QA JSON file |
+| `locus_cluster_retrieve` | Cross-node retrieval fused via RRF |
+| `locus_add_node` | Register a named node in the cluster |
+| `locus_remove_node` | Unregister a node |
+| `locus_list_nodes` | List nodes with corpus and KG stats |
+| `locus_prepare_context` | Retrieve, re-rank and pack results into a token budget |
+| `locus_cache_stats` | Query cache size, hit rate, hits, misses |
+| `locus_clear_cache` | Invalidate the query result cache |
+| `locus_reason` | Multi-hop KG reasoning over the entities in a question |
+| `locus_find_paths` | Shortest KG paths between two entities |
+| `locus_inspect` | A document's chunks, top terms, entities and links |
+| `locus_top_terms` | Corpus-wide top terms by document frequency |
+| `locus_ingest_github` | Fetch and index markdown from a GitHub repository |
+| `locus_expand_query` | Expand a query via KG aliases and first-hop neighbours |
+| `locus_multi_retrieve` | Run several query variants and fuse with RRF |
+| `locus_timeline` | Chronological KG facts for an entity |
+| `locus_snapshot` | Archive the store to a `.tar.gz` |
+| `locus_restore` | Restore a store from a snapshot (MCP: relative target inside the working dir) |
+| `locus_snapshot_info` | List a snapshot's files and sizes |
+| `locus_related_docs` | Similar documents by TF-IDF cosine (no embeddings) |
+| `locus_diff` | Preview new / changed / deleted files before re-indexing |
+| `locus_annotate` | Attach a label and note to a chunk |
+| `locus_get_annotations` | Labels and notes on a chunk |
+| `locus_chunks_with_label` | Chunk IDs carrying a label |
+| `locus_mark_relevant` | Persist a relevance boost for a chunk and query |
+| `locus_mark_irrelevant` | Persist a relevance penalty for a chunk and query |
+
+</details>
+
+### MCP Prompts
+
+Four templates rendered with live context before delivery to the model:
+
+| Prompt | What it pre-fills |
+|:---|:---|
+| `locus_research` | Retrieved chunks for a topic |
+| `locus_entity_summary` | All KG facts + document context for an entity |
+| `locus_timeline` | Temporal fact diff for an entity between two dates |
+| `locus_contradiction_analysis` | Contradictions framed for human resolution |
