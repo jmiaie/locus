@@ -32,7 +32,7 @@ locus retrieve "What protocol does Project Orion use now?" --read --read-steps 3
 
 `python benchmarks/run.py --no-latency` on the engineering wiki (113 queries, seed 42). Every ablation and baseline quality field matched the pre-change run exactly. `bm25_only` (the default) was R@1 0.5841, R@3 0.8319, R@5 0.9204, MRR 0.7233. Average query time was 0.37 ms before and 0.41 ms after, which is run-to-run noise on a sub-millisecond measurement. The same default row from `benchmarks/structure_eval.py` is R@5 0.9204, MRR 0.7233, 0.39 ms/query.
 
-The published wiki table in `benchmarks/README.md` (R@5 1.000 for `bm25_only`) is an older run of an older tree. This re-run did not reproduce that 1.000, before or after the patch. It is left as the historical record.
+The benchmarks README and the README smoke-test table used to report default wiki R@5 1.000. That figure is the 2026-10-20 run. It does not reproduce; both tables now use this remeasurement (default R@5 0.9204). `benchmarks/published/2026-10-20/repeat_summary.json` still stores that day's R@5 1.0 as an archive of the run, not as the current score.
 
 Same wiki, same 113 queries, with each option turned on (`benchmarks/structure_eval.py`):
 

@@ -15,6 +15,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 Defaults are unchanged. The in-repo wiki harness matches the pre-change run on every ablation row.
 
+### Changed
+
+- Docs: the Engineering Wiki smoke test no longer reports default R@5 1.000. A 2026-12-01 re-run of `benchmarks/run.py --no-latency` (seed 42, 113 queries, Python 3.12.3; two runs, same quality) scores default BM25 R@5 0.9204, MRR 0.7233. The 2026-10-20 repeat file is unchanged and is an archive of that day. LongMemEval-S R@5 0.977 / MRR@10 0.911 / 2.3 ms is a different benchmark and is unchanged.
+
 ---
 
 ## [1.3.1] — 2026-11-24
