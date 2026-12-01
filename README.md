@@ -1,12 +1,9 @@
 <!-- mcp-name: io.github.jmiaie/locus -->
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/hero-dark.svg">
-  <img alt="Locus: explainable, vectorless retrieval for AI agents. R@5 0.977 on LongMemEval-S (470 questions), 2.3 ms query p50, 0 LLM calls." src="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/hero-light.svg" width="100%">
-</picture>
+# Locus
 
-### Retrieval your agent can explain: BM25 + a temporal knowledge graph over your own files, served over MCP. No LLM, GPU, vector database or runtime dependencies.
+Retrieval your agent can explain: BM25 and a temporal knowledge graph over your own files, served over MCP. No LLM, GPU, vector database, or runtime dependencies.
 
 [![PyPI](https://img.shields.io/pypi/v/locus-rag?color=blue&label=PyPI)](https://pypi.org/project/locus-rag/)
 [![Python versions](https://img.shields.io/pypi/pyversions/locus-rag)](https://pypi.org/project/locus-rag/)
@@ -14,169 +11,98 @@
 [![CI](https://github.com/jmiaie/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/jmiaie/locus/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-1.3.1-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](https://github.com/jmiaie/locus/blob/main/pyproject.toml)
-[![47 MCP Tools](https://img.shields.io/badge/MCP%20tools-47-blueviolet)](#mcp-tools)
+[![47 MCP Tools](https://img.shields.io/badge/MCP%20tools-47-blueviolet)](docs/tools.md)
 
-[Quick Start](#quick-start) &nbsp;·&nbsp;
-[Why Locus](#why-locus) &nbsp;·&nbsp;
-[Benchmarks](#benchmark-results) &nbsp;·&nbsp;
+[Quick start](#quick-start) &nbsp;·&nbsp;
+[Benchmarks](#benchmarks) &nbsp;·&nbsp;
+[When to use Locus vs OMPA](docs/locus-vs-ompa.md) &nbsp;·&nbsp;
 [Architecture](#architecture) &nbsp;·&nbsp;
-[MCP Tools](#mcp-tools) &nbsp;·&nbsp;
-[Use cases](#use-cases) &nbsp;·&nbsp;
-[Roadmap](#roadmap) &nbsp;·&nbsp;
-[CLI Reference](#cli-reference)
+[MCP tools](docs/tools.md) &nbsp;·&nbsp;
+[CLI](#cli-reference)
 
 </div>
 
 ---
 
-## Why Locus?
+## Quick start
 
-Agent memory systems such as mem0, LangMem and Graphiti call an LLM to extract facts from every conversation before
-anything can be searched. Locus indexes the text itself. On the same 30 LongMemEval-S questions, run in one harness:
-
-- **Better ranking.** MRR@10 0.917 vs mem0 0.722, LangMem 0.606 and Graphiti 0.428 (0.547 with its cosine floor
-  removed). Every one of these gaps is significant (paired bootstrap).
-- **No LLM bill.** 0 LLM calls and $0 per question. In our runs mem0 made 49 calls per question, LangMem 53 and
-  Graphiti 218 (gpt-4o-mini, upper bounds from gateway logs).
-- **Fast.** Indexing a ~48-session history takes 0.3 s, against 228 s for mem0, 238 s for LangMem and 438 s for Graphiti.
-  A query takes about 3 ms.
-- **Explainable.** Every result says why it was returned (`via=bm25`, matched terms, linked KG entities).
-- **Deterministic and local.** Pure-stdlib SQLite FTS5. The same query gives the same results, and on the default path
-  nothing leaves your machine.
-
-On the full LongMemEval-S set (470 questions) Locus reaches **R@5 0.977** and **MRR@10 0.911** at **2.3 ms** per
-query. The opt-in dense re-rank plus date-aware ranking lifts MRR to **0.937**. Method and caveats are under
-[Benchmark Results](#benchmark-results).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/headtohead-dark.svg">
-  <img alt="MRR@10 with 95% CIs on the same 30 LongMemEval-S questions: OMPA 0.967, Letta archival API 0.957, Locus 0.917, Letta agent 0.800, mem0 0.722, LangMem 0.606, Graphiti 0.547 / 0.428." src="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/headtohead-light.svg" width="100%">
-</picture>
-
-<sub>30-question stratified LongMemEval-S subset (low power); open-source libraries with default settings, not the vendors' managed services. Per-question rows and harness: [`benchmarks/published/2026-10-24-headtohead/`](https://github.com/jmiaie/locus/tree/main/benchmarks/published/2026-10-24-headtohead).</sub>
-
-### Vector RAG vs Locus
-
-Standard RAG pipelines require embedding models, vector databases, and GPU compute. The retrieval signal — cosine similarity — is a single opaque float that tells you nothing about *why* a document was returned. Locus takes a different path:
-
-| | Vector RAG | **Locus** |
-|:---|:---|:---|
-| **Dependencies** | sentence-transformers, faiss / pinecone / chroma | **Zero** |
-| **GPU required** | Yes (or paid embedding API) | **No** |
-| **Why was this returned?** | `"similarity = 0.82"` | `"BM25: [jwt, auth]; KG: Alice links to doc"` |
-| **Temporal queries** | Not supported | **Yes — validity windows on every KG fact** |
-| **Knowledge graph** | Not supported | **Auto-extracted from prose** |
-| **Contradiction detection** | Not supported | **Built in** |
-| **Multi-node** | Requires external infrastructure | **Built-in cluster** |
-| **Deterministic results** | No (model-dependent) | **Yes** — ties broken by index order, no hash-order dependence, retrieval never writes |
-
----
-
-## Quick Start
-
-**30 seconds, nothing but Python 3.11+:**
+Thirty seconds, Python 3.11+, nothing else to install. The corpus is three notes on purpose: with one note, BM25 IDF collapses and the CLI prints `score=0.0000` even though the note is the hit.
 
 ```bash
 pip install locus-rag     # macOS / Linux: python3 -m pip install locus-rag · Windows: py -3 -m pip install locus-rag
 
 mkdir notes
 printf '# Auth\n\nJWT tokens are validated on every request by the gateway.\n' > notes/auth.md
+printf '# Billing\n\nInvoices are sent on the first of the month.\n' > notes/billing.md
+printf '# Deploy\n\nProduction deploys require a green CI run.\n' > notes/deploy.md
 locus index ./notes
 locus retrieve "how are JWT tokens validated?"
-# [1] auth.md  score=...  via=bm25
-# Auth
-#
-# JWT tokens are validated on every request by the gateway.
 ```
 
-Point it at your own docs, notes or code next:
+Those two commands print:
 
-**Index and retrieve in three commands:**
+```
+{
+  "files": 3,
+  "chunks": 3,
+  "triples": 0
+}
 
-```bash
-# Index a directory of markdown files
-locus index ./my-docs
+[1] auth.md  score=1.4692  via=bm25
+------------------------------------------------------------
+Auth
 
-# Retrieve — every result includes a provenance tag
-locus retrieve "how does authentication work?"
-# [1] auth/jwt.md  score=7.4121  via=bm25
-#     JWT tokens are validated on every request. The token is...
-# [2] auth/oauth.md  score=5.0318  via=bm25
-#     OAuth 2.0 flow for third-party integrations...
-
-# Optional graph/metadata re-rank of the BM25 candidates
-locus retrieve "who owns the auth service?" --mode hybrid
-
-# Explain why a specific result was returned
-locus explain <chunk_id> --query "authentication"
-# {
-#   "narrative": "Chunk from 'auth/jwt.md' (section: 'JWT Validation').
-#                 Retrieved because: BM25: terms [jwt, authentication]
-#                 appear in this chunk; KG: entity Alice links to this
-#                 document via 3 KG triples.",
-#   "bm25_matched_terms": ["jwt", "authentication"],
-#   "kg_matched_entities": ["Alice"],
-#   ...
-# }
+JWT tokens are validated on every request by the gateway.
 ```
 
-**As a Python library:**
+The check is `auth.md` and `via=bm25`. `1.4692` is FTS5's score for this three-note corpus (SQLite 3.45).
+
+Python:
 
 ```python
 from locus import LocusEngine
 
 engine = LocusEngine(store_path=".locus")
-engine.index("./my-docs")
-
+engine.index("./notes")
 chunks = engine.retrieve("JWT authentication flow", limit=5)
 for chunk in chunks:
     print(f"{chunk.doc_path}  via={chunk.provenance}")
-    print(chunk.content[:200])
-
-# Explain a result
 print(engine.explain(chunks[0].chunk_id, query="JWT")["narrative"])
 ```
 
-**As an MCP server** (Claude Desktop / Claude Code / Cursor / Windsurf):
+MCP (Claude Desktop, Claude Code, Cursor, Windsurf):
 
 ```bash
-# macOS / Linux
-claude mcp add locus -- python3 -m locus.mcp.server --store /path/to/.locus
-
-# Windows (Python launcher)
-claude mcp add locus -- py -3 -m locus.mcp.server --store C:\path\to\.locus
-
-# Any OS, via the installed console script
 claude mcp add locus -- locus mcp --store /path/to/.locus
 ```
 
-Tool calls use the `--store` you configured; a call can still target another store by passing `store_path`.
+Same server: `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use the `--store` you configured; a call can still pass `store_path`.
 
-Then ask Claude: *"What does the codebase say about the auth system?"* — Locus retrieves context, Claude answers.
+All 47 MCP tools and the four prompts: [docs/tools.md](docs/tools.md). CLI: [CLI reference](#cli-reference). A no-dependency walkthrough in a checkout of this repo: `pip install -e .` then `python examples/mcp_sales_demo.py` (`--keep` leaves the temp store).
 
-### MCP sales demo
+## Why Locus
 
-Run a deck-ready end-to-end walkthrough (sample notes → MCP `locus_index` / `locus_retrieve` / `locus_explain` / KG / doctor) with **zero extra deps**:
+Most agent-memory libraries call an LLM to extract facts before anything can be searched. Locus indexes the text itself. Results say why they came back (`via=bm25`, matched terms, linked entities). The default path is local and deterministic.
 
-```bash
-pip install -e .          # or: pip install locus-rag
-python examples/mcp_sales_demo.py
-python examples/mcp_sales_demo.py --keep   # leave the temp store for inspection
-```
+Sibling library: **[OMPA](https://github.com/jmiaie/ompa)** is the vault an agent writes memory into. Use Locus for document retrieval; use OMPA for persistent session memory. [When to use which](docs/locus-vs-ompa.md).
 
-The script calls the same `locus.mcp.server` tool dispatcher an MCP client would hit — useful for consulting demos without wiring Claude Desktop first. See [`examples/mcp_sales_demo.py`](examples/mcp_sales_demo.py).
+## Benchmarks
 
----
+On the full LongMemEval-S set (470 questions) Locus reaches **R@5 0.977** and **MRR@10 0.911** at **2.3 ms** per query, with **0 LLM calls**. An opt-in dense re-rank plus date-aware ranking lifts MRR to **0.937**. Method and caveats: [Benchmark Results](#benchmark-results) and [`benchmarks/README.md`](benchmarks/README.md).
 
-### New in 1.2 (all opt-in, off by default)
+On a 30-question stratified subset, run in one harness against default open-source libraries (not hosted vendor services; low power):
 
-| Feature | How | Measured on LongMemEval-S (470 q) |
-|---|---|---|
-| Local dense re-rank | `pip install "locus-rag[dense]"`, then `LocusEngine(".locus", reranker=DenseReranker())` | MRR 0.911 → 0.934 (significant); preference questions 0.572 → 0.793 |
-| Date-aware ranking | `engine.retrieve(q, temporal=True, reference_date="2023-05-30")` | with dense: MRR 0.937; temporal-reasoning 0.872 → 0.926 (significant) |
-| Advice-query routing | `DenseReranker(route="advice")` | MRR 0.924 (significant), **tuned post hoc on LongMemEval** |
+| System | MRR@10 |
+| --- | --- |
+| OMPA | 0.967 |
+| Letta archival API | 0.957 |
+| **Locus** | **0.917** |
+| Letta agent | 0.800 |
+| mem0 | 0.722 |
+| LangMem | 0.606 |
+| Graphiti, cosine floor removed / default search | 0.547 / 0.428 |
 
-Details and caveats: [Dense re-rank and date-aware ranking](#dense-re-rank-and-date-aware-ranking-optional-off-by-default).
+In that run Locus made 0 LLM calls. mem0 made 49 calls per question, LangMem 53 and Graphiti 218 (gpt-4o-mini, upper bounds from gateway logs, including pilot runs). Per-question rows: [`benchmarks/published/2026-10-24-headtohead/`](benchmarks/published/2026-10-24-headtohead/).
 
 ---
 
@@ -498,71 +424,7 @@ with yours.
 
 ## MCP Tools
 
-<details>
-<summary><strong>All 47 tools</strong></summary>
-
-| Tool | Description |
-|:---|:---|
-| `locus_index` | Index a file or directory; skips unchanged files |
-| `locus_retrieve` | BM25 retrieval (FTS5) with optional hybrid re-rank — returns chunks with provenance tags |
-| `locus_explain` | Explain *why* a chunk was retrieved for a query |
-| `locus_add_fact` | Add a temporal KG triple (subject–predicate–object) |
-| `locus_query_entity` | Query all KG facts about an entity; supports `as_of` |
-| `locus_kg_stats` | Triple count, entity count, source count |
-| `locus_kg_traverse` | BFS graph walk from a starting entity |
-| `locus_kg_match` | Wildcard pattern match (`*` matches any) |
-| `locus_contradictions` | Find conflicting triples (same predicate, different objects) |
-| `locus_add_alias` | Register entity alias → canonical mapping |
-| `locus_suggest_aliases` | Suggest entity name pairs that may be duplicates |
-| `locus_hot_context` | Get the hot-tier bulletin board for context injection |
-| `locus_promote` | Pin a chunk to Tier 0 (never auto-archived) |
-| `locus_session_start` | Warm open: corpus + KG + bulletin stats + hot context |
-| `locus_wrap_up` | Session close: tick bulletin decay, return summary |
-| `locus_status` | Full store status: corpus, KG, bulletin, budget, resolver |
-| `locus_forget` | Remove a document from the corpus |
-| `locus_sync` | Full reindex: wipe and rebuild from directory |
-| `locus_doctor` | Health diagnostics — PASS / WARN / FAIL per check |
-| `locus_export_kg` | Export KG to GraphML / JSONL / DOT |
-| `locus_ingest_ompa` | Import an OMPA vault (markdown + KG triples) |
-| `locus_benchmark` | Recall@K + MRR evaluation against a QA JSON file |
-| `locus_cluster_retrieve` | Cross-node retrieval fused via RRF |
-| `locus_add_node` | Register a named node in the cluster |
-| `locus_remove_node` | Unregister a node |
-| `locus_list_nodes` | List nodes with corpus and KG stats |
-| `locus_prepare_context` | Retrieve, re-rank and pack results into a token budget |
-| `locus_cache_stats` | Query cache size, hit rate, hits, misses |
-| `locus_clear_cache` | Invalidate the query result cache |
-| `locus_reason` | Multi-hop KG reasoning over the entities in a question |
-| `locus_find_paths` | Shortest KG paths between two entities |
-| `locus_inspect` | A document's chunks, top terms, entities and links |
-| `locus_top_terms` | Corpus-wide top terms by document frequency |
-| `locus_ingest_github` | Fetch and index markdown from a GitHub repository |
-| `locus_expand_query` | Expand a query via KG aliases and first-hop neighbours |
-| `locus_multi_retrieve` | Run several query variants and fuse with RRF |
-| `locus_timeline` | Chronological KG facts for an entity |
-| `locus_snapshot` | Archive the store to a `.tar.gz` |
-| `locus_restore` | Restore a store from a snapshot (MCP: relative target inside the working dir) |
-| `locus_snapshot_info` | List a snapshot's files and sizes |
-| `locus_related_docs` | Similar documents by TF-IDF cosine (no embeddings) |
-| `locus_diff` | Preview new / changed / deleted files before re-indexing |
-| `locus_annotate` | Attach a label and note to a chunk |
-| `locus_get_annotations` | Labels and notes on a chunk |
-| `locus_chunks_with_label` | Chunk IDs carrying a label |
-| `locus_mark_relevant` | Persist a relevance boost for a chunk and query |
-| `locus_mark_irrelevant` | Persist a relevance penalty for a chunk and query |
-
-</details>
-
-### MCP Prompts
-
-Four templates rendered with live context before delivery to the model:
-
-| Prompt | What it pre-fills |
-|:---|:---|
-| `locus_research` | Retrieved chunks for a topic |
-| `locus_entity_summary` | All KG facts + document context for an entity |
-| `locus_timeline` | Temporal fact diff for an entity between two dates |
-| `locus_contradiction_analysis` | Contradictions framed for human resolution |
+The full list of all 47 MCP tools, and the four prompts, is in [docs/tools.md](docs/tools.md).
 
 ---
 
@@ -626,15 +488,15 @@ Each result is tagged `node_name:signal` so you always know which knowledge base
 
 ## Companion stack
 
-Locus is the **explainable retrieval** layer. Pair it with OMPA (memory) and CognitionOS (compliance product):
+Locus is the **explainable retrieval** layer. Pair it with OMPA when the agent also needs a vault it writes. [When to use Locus vs OMPA](docs/locus-vs-ompa.md).
 
 | Layer | Project | Role |
 |---|---|---|
 | Explainable retrieval | **Locus** ([`locus-rag`](https://pypi.org/project/locus-rag/)) | Vectorless RAG — BM25 + temporal KG + link walking, zero GPU, MCP-native |
 | Vault memory | **[OMPA](https://github.com/jmiaie/ompa)** ([PyPI](https://pypi.org/project/ompa/)) | Vault · palace · temporal KG · agent lifecycle hooks |
-| Compliance product | **[CognitionOS](https://github.com/jmiaie/cognition-os)** | Audit · RBAC · retention · PHI redaction on top of Locus + OMPA |
+| Compliance product | CognitionOS | Private layer for audit, RBAC, retention and PHI redaction on top of Locus + OMPA. Not a public install. |
 
-CognitionOS consumes Locus via git submodule / optional pip; keep the public `locus` API stable when changing this package.
+Keep the public `locus` API stable when changing this package. CognitionOS is not a public pip package, and it has no public repository.
 
 ## OMPA Bridge
 
@@ -705,11 +567,18 @@ several sessions at once (R_all@5 0.736 on multi-session).
 ### Cost and speed against LLM-memory libraries
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/headtohead-dark.svg">
+  <img alt="MRR@10 with 95% CIs on the same 30 LongMemEval-S questions: OMPA 0.967, Letta archival API 0.957, Locus 0.917, Letta agent 0.800, mem0 0.722, LangMem 0.606, Graphiti 0.547 / 0.428." src="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/headtohead-light.svg" width="100%">
+</picture>
+
+<sub>30-question stratified LongMemEval-S subset (low power); open-source libraries with default settings, not the vendors' managed services. Per-question rows and harness: [`benchmarks/published/2026-10-24-headtohead/`](https://github.com/jmiaie/locus/tree/main/benchmarks/published/2026-10-24-headtohead).</sub>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/efficiency-dark.svg">
   <img alt="LLM calls, LLM cost, ingest time and query latency per question on the same 30 LongMemEval-S questions, log scales. Locus and OMPA make 0 LLM calls." src="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/efficiency-light.svg" width="100%">
 </picture>
 
-Same 30-question subset and harness as the chart at the top. mem0, LangMem and Graphiti call the LLM at ingest;
+Same 30-question subset and harness as the [summary](#benchmarks) and the chart above. mem0, LangMem and Graphiti call the LLM at ingest;
 Letta's agent calls it at query time. Cost and call counts come from our gateway logs and include pilot runs, so they
 are upper bounds.
 
@@ -970,4 +839,4 @@ MIT — see [LICENSE](LICENSE).
 
 ## Acknowledgements
 
-Locus is architecturally descended from [OMPA](https://github.com/jmiaie/ompa) (Obsidian-MemPalace-Agnostic), which pioneered the three-layer vault → palace → KG design for agent memory. The tiered bulletin board, temporal KG schema, and session lifecycle patterns are direct adaptations. The OMPA bridge enables seamless import of existing OMPA vaults. [CognitionOS](https://github.com/jmiaie/cognition-os) productizes Locus + OMPA into a compliance SaaS (audit, RBAC, retention) — see [Companion stack](#companion-stack).
+Locus is architecturally descended from [OMPA](https://github.com/jmiaie/ompa) (Obsidian-MemPalace-Agnostic), which pioneered the three-layer vault → palace → KG design for agent memory. The tiered bulletin board, temporal KG schema, and session lifecycle patterns are direct adaptations. The OMPA bridge enables seamless import of existing OMPA vaults. CognitionOS is a private compliance layer on top of Locus + OMPA (audit, RBAC, retention), not a public install — see [Companion stack](#companion-stack).
