@@ -168,6 +168,8 @@ These forms were checked against each vendor's documentation on 2026-12-11. If a
 
 **Tool profile.** The server starts with the `core` profile: 8 core tools to index, search, read and explain. Add `--profile full` to the server command (or set `LOCUS_MCP_PROFILE=full`) for all 48 MCP tools. See [MCP tools](#mcp-tools).
 
+**Local models.** llama.cpp, LM Studio, Jan, Open WebUI and Ollama: setup, what was run and how small models did with the core tools are in [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md). On 1.4.0, start the server from the folder that holds `.locus`; that page explains why.
+
 **Without `uvx`.** After `pip install locus-rag`, the same server is `locus mcp --store /path/to/.locus`, or `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Each tool call uses that store unless it passes its own `store_path`.
 
 ### Python package
