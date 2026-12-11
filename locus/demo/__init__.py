@@ -7,8 +7,13 @@ inside that folder, and runs four questions that each show one thing Locus
 does. It never reads or writes the default ``.locus`` store.
 
 Everything here calls the public engine API (``sync``, ``retrieve``,
-``retrieve_read``, ``explain_many``), so what the demo prints is what the CLI
-and the MCP tools return for the same question. No network, no model.
+``retrieve_read``, ``explain_many``), so the results are the ones the CLI and
+the MCP tools return for the same question. The demo prints them in a shorter
+layout than the commands do. No network, no model.
+
+The engine is opened in keyword mode with the default analyzer, chunking and a
+Markdown-only pattern, whatever ``LOCUS_*`` environment variables say, so the
+examples behave the same on every machine.
 
 The examples are data (``EXAMPLES``) so that the terminal demo, the hosted
 demo in ``space/`` and the tests all run the same questions.
@@ -16,6 +21,7 @@ demo in ``space/`` and the tests all run the same questions.
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import shutil
@@ -46,7 +52,6 @@ class Run:
     read: bool = False
     limit: int = TOP
     brief: bool = False       # print one line per hit (file and section), no passage text
-    highlight: str = ""       # in a brief run, the document whose passage is printed anyway
     expect_top: str = ""
     expect_in: tuple[str, ...] = ()
     expect_absent: tuple[str, ...] = ()
@@ -71,8 +76,9 @@ EXAMPLES: tuple[Example, ...] = (
         shows="Every result names its file and section, and Locus can say which of your words matched.",
         runs=(Run(label="results", expect_top="runbooks/deploy.md"),),
         takeaway=(
-            "Matched terms are word stems, so 'looks' matches 'look'. The reason is computed from "
-            "the index, not written by a model, so it is the same every time."
+            "Matched terms are word stems, so 'looks' matches 'look'. Stems can look odd: 'deploi' "
+            "covers deploy, deploys and deployed. The reason is computed from the index, not written "
+            "by a model, so it is the same every time."
         ),
         explain=True,
     ),
@@ -85,14 +91,16 @@ EXAMPLES: tuple[Example, ...] = (
             Run(label="no date: both policies match", limit=2,
                 expect_in=("handbook/time-off-2025.md", "handbook/time-off-2026.md")),
             Run(label="as of 2025-06-01", flags="--in-force 2025-06-01", filters={"as_of": "2025-06-01"},
-                limit=1, expect_top="handbook/time-off-2025.md"),
+                limit=1, expect_top="handbook/time-off-2025.md",
+                expect_absent=("handbook/time-off-2026.md",)),
             Run(label="as of 2026-06-01", flags="--in-force 2026-06-01", filters={"as_of": "2026-06-01"},
                 limit=1, expect_top="handbook/time-off-2026.md",
                 expect_absent=("handbook/time-off-2025.md",)),
         ),
         takeaway=(
-            "This works from two frontmatter fields in the notes: 'effective' (the start date) and "
-            "'supersedes' (the note it replaces). Notes without them are matched by 'date'."
+            "This works from two header lines (frontmatter) at the top of the 2026 note: "
+            "'effective: 2026-01-01' and 'supersedes: handbook/time-off-2025.md'. Locus does not "
+            "guess dates from the text."
         ),
     ),
     Example(
@@ -105,13 +113,14 @@ EXAMPLES: tuple[Example, ...] = (
                 expect_top="incidents/2026-02-14-checkout-outage.md",
                 expect_absent=("runbooks/rotate-api-keys.md",)),
             Run(label="with the read loop: the runbook is found", flags="--read", read=True, limit=5,
-                brief=True, highlight="runbooks/rotate-api-keys.md",
+                brief=True,
                 expect_top="incidents/2026-02-14-checkout-outage.md",
                 expect_in=("runbooks/rotate-api-keys.md",)),
         ),
         takeaway=(
             "The loop looks for ID-like tokens (RB-03, INC-07, ADR-002) in the top three passages "
-            "and searches for them once more. It follows IDs only. It does not understand prose."
+            "and searches again for them. It follows IDs only, it does not understand prose, and it "
+            "helps only when one of those top passages names the ID."
         ),
     ),
     Example(
@@ -123,10 +132,10 @@ EXAMPLES: tuple[Example, ...] = (
             Run(label="everything", limit=3, expect_top="runbooks/rotate-api-keys.md",
                 expect_in=("incidents/2026-02-14-checkout-outage.md",)),
             Run(label="runbooks only: the procedure", flags="--type runbook", filters={"type": "runbook"},
-                limit=2, expect_top="runbooks/rotate-api-keys.md",
+                limit=2, brief=True, expect_top="runbooks/rotate-api-keys.md",
                 expect_absent=("incidents/2026-02-14-checkout-outage.md",)),
             Run(label="incident reports only: what went wrong last time", flags="--type incident",
-                filters={"type": "incident"}, limit=2,
+                filters={"type": "incident"}, limit=2, brief=True,
                 expect_top="incidents/2026-02-14-checkout-outage.md",
                 expect_absent=("runbooks/rotate-api-keys.md",)),
         ),
@@ -158,6 +167,7 @@ class Hit:
     text: str
     matched_terms: list[str] = field(default_factory=list)
     narrative: str = ""
+    followup: bool = False    # read loop only: found by a follow-up search, not by the question's words
 
 
 @dataclass
@@ -185,6 +195,14 @@ def prepare(target: str | Path = DEFAULT_DIR, reset: bool = False) -> tuple[Path
     """
     target = Path(target).expanduser()
     notes, store, marker = target / "notes", target / ".locus", target / MARKER
+    if target.resolve() == Path.cwd().resolve():
+        # ./.locus is the default store of every other locus command run from here.
+        raise FileExistsError(
+            "The demo needs a folder of its own, not the current folder. "
+            "Leave out --dir to use ./locus-demo, or name a new folder."
+        )
+    if target.exists() and not target.is_dir():
+        raise FileExistsError(f"{target} is a file. Pick a folder with --dir.")
     if target.exists() and not marker.exists() and any(target.iterdir()):
         raise FileExistsError(
             f"{target} exists and was not made by 'locus demo'. "
@@ -204,11 +222,23 @@ def prepare(target: str | Path = DEFAULT_DIR, reset: bool = False) -> tuple[Path
 
 
 def open_engine(notes: str | Path, store: str | Path):
-    """Index *notes* into *store* from scratch and return ``(engine, index_result)``."""
-    from ..core import LocusEngine
+    """Index *notes* into *store* from scratch and return ``(engine, index_result)``.
 
-    engine = LocusEngine(store_path=str(store))
-    return engine, engine.sync(str(notes))
+    Mode, analyzer, chunking and file pattern are fixed here, so ``LOCUS_*``
+    environment variables set for other work cannot change what the demo shows.
+    """
+    from ..core import LocusEngine
+    from ..memory.chunker import normalize_chunking
+
+    saved = {k: os.environ.pop(k) for k in ("LOCUS_CHUNKING", "LOCUS_ANALYZER") if k in os.environ}
+    try:
+        engine = LocusEngine(
+            store_path=str(store), retrieval_mode="bm25", analyzer="porter+english",
+            chunking=normalize_chunking(None),
+        )
+        return engine, engine.sync(str(notes), pattern="**/*.md")
+    finally:
+        os.environ.update(saved)
 
 
 # ---------------------------------------------------------------------------
@@ -233,12 +263,14 @@ def ask(engine, question: str, run: Run | None = None, **overrides) -> RunResult
     if overrides:
         run = Run(**{**run.__dict__, **overrides})
     steps: list[str] = []
+    plain = engine.retrieve(question, limit=run.limit, filters=run.filters, mode="bm25")
     if run.read:
-        read = engine.retrieve_read(question, limit=run.limit, filters=run.filters)
+        read = engine.retrieve_read(question, limit=run.limit, filters=run.filters, mode="bm25")
         chunks = read.chunks
         steps = [f"search {s.step + 1}: {s.query}" for s in read.steps]
     else:
-        chunks = engine.retrieve(question, limit=run.limit, filters=run.filters)
+        chunks = plain
+    plain_ids = {c.chunk_id for c in plain}
     explained = engine.explain_many([c.chunk_id for c in chunks], query=question) if chunks else []
     hits = []
     for i, (c, why) in enumerate(zip(chunks, explained), 1):
@@ -247,6 +279,7 @@ def ask(engine, question: str, run: Run | None = None, **overrides) -> RunResult
             rank=i, chunk_id=c.chunk_id, doc_path=c.doc_path, section=section, score=float(c.score),
             provenance=c.provenance, text=_section_and_text(c.content or "", section),
             matched_terms=list(why.get("bm25_matched_terms", [])), narrative=why.get("narrative", ""),
+            followup=bool(run.read) and c.chunk_id not in plain_ids,
         ))
     return RunResult(run=run, hits=hits, steps=steps)
 
@@ -277,13 +310,19 @@ def check(example: Example, results: list[RunResult]) -> list[str]:
 
 def cli_name() -> str:
     """How the reader can call Locus again: the installed command, or uvx when it is not on PATH."""
-    return "locus" if shutil.which("locus") else "uvx locus-rag"
+    found = shutil.which("locus")
+    # uvx puts its throwaway environment on PATH while it runs; that command is gone afterwards.
+    if not found or any(part.startswith("archive-v") for part in Path(found).parts):
+        return "uvx locus-rag"
+    return "locus"
 
 
 def _q(text: str | Path) -> str:
     """Quote for a command line the reader may paste into bash, zsh, PowerShell or cmd."""
+    if isinstance(text, Path) and not text.is_absolute():
+        text = text.as_posix()  # forward slashes work in every shell, Windows included
     text = str(text)
-    if re.fullmatch(r"[A-Za-z0-9_./:~\\-]+", text):
+    if re.fullmatch(r"[A-Za-z0-9_./:~-]+", text):
         return text
     if not re.search(r'["$`!]', text):
         return f'"{text}"'
@@ -322,14 +361,13 @@ def render_example(number: int, example: Example, results: list[RunResult], stor
             out.append("   (no results)")
         for h in res.hits:
             where = f"{h.doc_path}  >  {h.section}" if h.section else h.doc_path
-            found = run.brief and h.doc_path == run.highlight
             if run.brief:
-                out.append(f"   [{h.rank}] {where}{'   <-- found by the second search' if found else ''}")
+                out.append(f"   [{h.rank}] {where}{'   <-- found by the follow-up search' if h.followup else ''}")
             else:
-                out.append(f"   [{h.rank}] {where}   (score {h.score:.2f}, via {h.provenance})")
-            if h.text and (found or not run.brief):
+                out.append(f"   [{h.rank}] {where}   (score {h.score:.2f}, keyword match)")
+            if h.text and (h.followup or not run.brief):
                 out += _wrap(_clip(h.text), "       ")
-            if h.matched_terms and not run.brief:
+            if h.matched_terms and example.explain:
                 out.append(f"       matched: {', '.join(h.matched_terms)}")
         out.append("")
     if example.explain and results and results[0].hits:
@@ -337,6 +375,8 @@ def render_example(number: int, example: Example, results: list[RunResult], stor
         out.append(f"   $ {cli or cli_name()} --store {_q(store)} explain {top.chunk_id} "
                    f"--query {_q(example.question)}")
         out += _wrap(top.narrative, "   ")
+        out += _wrap("(explain prints JSON; this is its 'narrative' field. The id is the top hit's "
+                     "chunk_id, which 'retrieve --raw' lists.)", "   ")
         out.append("")
     out += _wrap(f"What to notice: {example.takeaway}", "")
     return "\n".join(out)
@@ -351,18 +391,21 @@ def run_cli(target: str = DEFAULT_DIR, reset: bool = False, out=None) -> int:
 
     try:
         notes, store, created = prepare(target, reset=reset)
-    except FileExistsError as exc:
+    except OSError as exc:  # FileExistsError from prepare, or a target that cannot be created
         print(f"error: {exc}", file=sys.stderr)
         return 2
     engine, indexed = open_engine(notes, store)
     cli = cli_name()
 
     say("Locus demo: search a folder of notes, and see why each result came back")
+    say("Locus is explainable search over your own documents, for you or for an AI agent.")
     say()
     say(f"{'Created' if created else 'Reusing'} {notes.parent}/")
     say(f"  notes/    {indexed.get('files', 0)} sample notes from a made-up company (open them, edit them)")
     say(f"  .locus/   the index: {indexed.get('chunks', 0)} passages")
     say("Nothing leaves your machine. No model is called. Delete the folder when you are done.")
+    say("Lines that start with $ are the commands behind each step. The demo prints a shorter")
+    say("view of their results: the same hits, with the file, the section and the passage.")
     problems: list[str] = []
     for number, example in enumerate(EXAMPLES, 1):
         results = run_example(engine, example)
@@ -391,5 +434,6 @@ def run_cli(target: str = DEFAULT_DIR, reset: bool = False, out=None) -> int:
         say("Note: some results above differ from what the examples describe:")
         for p in problems:
             say(f"- {p}")
-        say("If you edited the notes, run 'locus demo --reset' to put the samples back.")
+        say("If you edited the notes, 'locus demo --reset' puts the samples back (and removes notes")
+        say("you added). Otherwise the ranking has changed since these examples were written.")
     return 0

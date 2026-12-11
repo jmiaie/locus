@@ -138,7 +138,7 @@ def main() -> None:
                         help="Folder to create for the sample notes and their index (default ./locus-demo). "
                              "The demo never touches --store")
     p_demo.add_argument("--reset", action="store_true",
-                        help="Put the sample notes back as shipped and rebuild the index")
+                        help="Put the sample notes back as shipped (notes you added are removed) and rebuild the index")
 
     sub.add_parser("status",        help="Show corpus/KG/bulletin stats")
     sub.add_parser("session-start", help="Warm context open")

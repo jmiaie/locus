@@ -32,12 +32,15 @@ def test_each_example_button_fills_the_form_and_shows_its_expected_note(app):
         assert question == example.question and example.title in about
         assert expected[example.key] in results
     assert "time-off-2026" not in app.load_example("as-of")[5]
-    assert "search 2: INC-07 RB-03" in app.load_example("follow")[5]
+    follow = app.load_example("follow")[5]
+    assert "search 2: INC-07 RB-03" in follow and "not found by your words" in follow
 
 
 def test_free_search_validates_its_inputs(app):
     assert "No results" in app.search("vacation allowance", "", "any", False, 5)
     assert "YYYY-MM-DD" in app.search("carry over", "June 2025", "any", False, 5)
+    assert "YYYY-MM-DD" in app.search("carry over", "2026-13-45", "any", False, 5)
+    assert "any" in app.TYPES and {"runbook", "incident", "policy"} <= set(app.TYPES)
     assert app.search("   ", "", "any", False, 5) == "Type a question first."
     long_query = app.search("payment provider " * 100, "", "not-a-type", True, 8)
     assert "rotate-api-keys" in long_query

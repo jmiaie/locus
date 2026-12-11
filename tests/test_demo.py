@@ -49,8 +49,23 @@ def test_each_example_returns_what_it_describes(engine, example):
 def test_read_loop_example_searches_for_the_runbook_id(engine):
     follow = next(e for e in EXAMPLES if e.key == "follow")
     plain, read = demo.run_example(engine, follow)
-    assert plain.steps == []
+    assert plain.steps == [] and not any(h.followup for h in plain.hits)
     assert any("RB-03" in step for step in read.steps)
+    assert [h.doc_path for h in read.hits if h.followup] == ["runbooks/rotate-api-keys.md"]
+
+
+def test_environment_variables_do_not_change_the_examples(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCUS_RETRIEVAL_MODE", "hybrid")
+    monkeypatch.setenv("LOCUS_ANALYZER", "plain")
+    monkeypatch.setenv("LOCUS_INDEX_EXTENSIONS", "txt")
+    monkeypatch.setenv("LOCUS_CHUNKING", '{"chunk_words": 5, "overlap_words": 1}')
+    notes, store, _ = demo.prepare(tmp_path / "d")
+    eng, indexed = demo.open_engine(notes, store)
+    assert indexed["files"] == 14
+    for example in EXAMPLES:
+        assert demo.check(example, demo.run_example(eng, example)) == []
+    import os
+    assert os.environ["LOCUS_CHUNKING"].startswith("{")  # left as it was for the caller
 
 
 def test_stated_limit_is_true_for_the_sample_notes(engine):
@@ -71,6 +86,65 @@ def test_prepare_refuses_a_folder_it_did_not_make(tmp_path):
     with pytest.raises(FileExistsError):
         demo.prepare(tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["mine.txt"]
+
+
+def test_prepare_refuses_the_current_folder_and_a_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(FileExistsError, match="folder of its own"):
+        demo.prepare(".")
+    assert list(tmp_path.iterdir()) == []
+    (tmp_path / "afile").write_text("x")
+    with pytest.raises(FileExistsError, match="is a file"):
+        demo.prepare(tmp_path / "afile")
+    assert demo.run_cli(str(tmp_path / "afile"), out=io.StringIO()) == 2
+
+
+def test_printed_paths_use_forward_slashes_and_uvx_form_is_detected(monkeypatch):
+    from pathlib import PureWindowsPath
+
+    assert demo._q(Path("locus-demo") / ".locus") == "locus-demo/.locus"
+    assert demo._q(str(PureWindowsPath("C:/Users/me/locus demo"))) == '"C:\\Users\\me\\locus demo"'
+    monkeypatch.setattr(demo.shutil, "which", lambda name: "/home/u/.cache/uv/archive-v0/abc/bin/locus")
+    assert demo.cli_name() == "uvx locus-rag"
+    monkeypatch.setattr(demo.shutil, "which", lambda name: "/usr/local/bin/locus")
+    assert demo.cli_name() == "locus"
+    monkeypatch.setattr(demo.shutil, "which", lambda name: None)
+    assert demo.cli_name() == "uvx locus-rag"
+
+
+def test_every_printed_command_runs(tmp_path, monkeypatch):
+    """The `$ ...` lines are advice to the reader: each one must be a command that works."""
+    import shlex
+
+    monkeypatch.chdir(tmp_path)
+
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOCUS_")}
+    env["PYTHONPATH"] = str(ROOT)
+    out = io.StringIO()
+    assert demo.run_cli("locus-demo", out=out) == 0  # relative paths are printed relative to cwd
+    lines = [ln.strip()[2:] for ln in out.getvalue().splitlines() if ln.strip().startswith("$ ")]
+    cli = demo.cli_name()
+    ours = [ln for ln in lines if ln.startswith(cli + " ") and "~" not in ln]
+    assert len(ours) >= 10
+    for line in ours:
+        argv = [sys.executable, "-m", "locus", *shlex.split(line[len(cli) + 1:])]
+        r = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, (line, r.stderr)
+
+
+def test_prerelease_wording_is_removed_at_the_next_release():
+    """Docs say the demo came after 1.4.0 and install it from git.  That must change with the version."""
+    from locus import __version__
+
+    if __version__ == "1.4.0":
+        pytest.skip("still the release the wording refers to")
+    stale = []
+    for rel in ("README.md", "docs/demo.md", "space/README.md", "space/app.py", "space/requirements.txt"):
+        path = ROOT / rel
+        if path.exists() and re.search(r"after (release )?1\.4\.0|git\+https://github\.com/jmiaie/locus",
+                                       path.read_text(encoding="utf-8")):
+            stale.append(rel)
+    assert not stale, f"update the demo's install lines for {__version__} in: {stale} (see space/DEPLOY.md)"
 
 
 def test_prepare_keeps_edits_until_reset(tmp_path):
