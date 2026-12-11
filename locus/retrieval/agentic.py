@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field
 
+from ..hints import report_score
 from .fusion import rrf_fuse
 
 __all__ = ["ReadStep", "ReadResult", "retrieve_read", "heuristic_next", "MAX_STEPS"]
@@ -52,7 +53,7 @@ class ReadResult:
                 {
                     "chunk_id": c.chunk_id,
                     "doc_path": c.doc_path,
-                    "score": round(c.score, 4),
+                    "score": report_score(c.score),
                     "provenance": c.provenance,
                     "content": c.content,
                 }

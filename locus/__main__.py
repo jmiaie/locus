@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from .core import __version__
+from .hints import EMPTY_STORE_CLI, NO_MATCH_CLI, format_score, index_hint, report_score, store_is_empty
 
 
 def _cli_filters(args) -> dict | None:
@@ -25,6 +26,19 @@ def _cli_filters(args) -> dict | None:
             raise SystemExit(f"--meta expects FIELD=VALUE, got {item!r}")
         f.setdefault("meta", {})[name.strip()] = value.strip()
     return f or None
+
+
+def _print_index_hint(engine, path, pattern, result) -> None:
+    """Explain a directory index run that matched 0 files, on stderr (stdout JSON unchanged)."""
+    hint = index_hint(engine, path, pattern, result)
+    if hint:
+        print(f"hint: {hint}", file=sys.stderr)
+
+
+def _no_results(engine) -> str:
+    if store_is_empty(engine):
+        return f"No results. {EMPTY_STORE_CLI}"
+    return f"No results. {NO_MATCH_CLI}"
 
 
 def main() -> None:
@@ -374,7 +388,9 @@ def main() -> None:
             if args.toc:
                 opts["toc"] = True
             engine.set_index_options(**opts)
-        print(json.dumps(engine.index(args.path, pattern=args.pattern), indent=2))
+        result = engine.index(args.path, pattern=args.pattern)
+        print(json.dumps(result, indent=2))
+        _print_index_hint(engine, args.path, args.pattern, result)
 
     elif args.cmd == "reindex":
         print(json.dumps(engine.reindex(backend=args.backend, analyzer=args.analyzer), indent=2))
@@ -447,16 +463,18 @@ def main() -> None:
         if args.raw:
             print(json.dumps([
                 {"chunk_id": c.chunk_id, "doc_path": c.doc_path,
-                 "score": round(c.score, 4), "provenance": c.provenance,
+                 "score": report_score(c.score), "provenance": c.provenance,
                  "content": c.content[:400] if not c.spans else c.content,
                  **({"spans": c.spans} if c.spans else {})}
                 for c in chunks
             ], indent=2))
+            if not chunks and store_is_empty(engine):
+                print(f"hint: {EMPTY_STORE_CLI}", file=sys.stderr)
         else:
             if not chunks:
-                print("No results.")
+                print(_no_results(engine))
             for i, c in enumerate(chunks, 1):
-                print(f"\n[{i}] {c.doc_path}  score={c.score:.4f}  via={c.provenance}")
+                print(f"\n[{i}] {c.doc_path}  score={format_score(c.score)}  via={c.provenance}")
                 print("-" * 60)
                 print(c.content[:400])
 
@@ -491,7 +509,9 @@ def main() -> None:
         print(json.dumps(engine.forget(args.doc_path), indent=2))
 
     elif args.cmd == "sync":
-        print(json.dumps(engine.sync(args.path, pattern=args.pattern), indent=2))
+        result = engine.sync(args.path, pattern=args.pattern)
+        print(json.dumps(result, indent=2))
+        _print_index_hint(engine, args.path, args.pattern, result)
 
     # ----------------------------------------------------------------
     # Watch, bridge, eval commands
@@ -600,9 +620,9 @@ def main() -> None:
     elif args.cmd == "multi-retrieve":
         chunks = engine.multi_retrieve(args.queries, limit=args.limit, as_of=args.as_of)
         if not chunks:
-            print("No results.")
+            print(_no_results(engine))
         for i, c in enumerate(chunks, 1):
-            print(f"\n[{i}] {c.doc_path}  score={c.score:.4f}  via={c.provenance}")
+            print(f"\n[{i}] {c.doc_path}  score={format_score(c.score)}  via={c.provenance}")
             print("-" * 60)
             print(c.content[:400])
 

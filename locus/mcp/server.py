@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..core import LocusEngine, __version__
+from ..hints import EMPTY_STORE_MCP, index_hint, report_score, store_is_empty
 from .tools import TOOLS
 from .prompts import list_prompts, render_prompt
 
@@ -119,7 +120,12 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                 engine.set_index_options(contextual=bool(arguments["contextual"]))
             if "toc" in arguments:
                 engine.set_index_options(toc=bool(arguments["toc"]))
-            return engine.index(arguments["path"], pattern=arguments.get("pattern", "**/*.md"))
+            pattern = arguments.get("pattern", "**/*.md")
+            result = engine.index(arguments["path"], pattern=pattern)
+            hint = index_hint(engine, arguments["path"], pattern, result, mcp=True)
+            if hint:
+                result["hint"] = hint
+            return result
 
         if name == "locus_retrieve":
             from ..retrieval.classifier import QueryIntent
@@ -142,13 +148,13 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                 parent=arguments.get("parent") or None,
                 **extra,
             )
-            return {
+            out = {
                 "intent": intent.value if intent else "auto",
                 "results": [
                     {
                         "chunk_id": c.chunk_id,
                         "doc_path": c.doc_path,
-                        "score": round(c.score, 4),
+                        "score": report_score(c.score),
                         "provenance": c.provenance,
                         "content": c.content if (full_content or c.spans) else c.content[:600],
                         "entities": c.entities or [],
@@ -157,6 +163,9 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                     for c in chunks
                 ],
             }
+            if not chunks and store_is_empty(engine):
+                out["hint"] = EMPTY_STORE_MCP
+            return out
 
         if name == "locus_retrieve_read":
             llm = None
@@ -203,6 +212,8 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
             out = result.to_dict()
             for row in out["results"]:
                 row["content"] = row["content"][:600]
+            if not out["results"] and store_is_empty(engine):
+                out["hint"] = EMPTY_STORE_MCP
             return out
 
         if name == "locus_explain":
@@ -248,7 +259,12 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
             return engine.kg.stats()
 
         if name == "locus_sync":
-            return engine.sync(arguments["path"], pattern=arguments.get("pattern", "**/*.md"))
+            pattern = arguments.get("pattern", "**/*.md")
+            result = engine.sync(arguments["path"], pattern=pattern)
+            hint = index_hint(engine, arguments["path"], pattern, result, mcp=True)
+            if hint:
+                result["hint"] = hint
+            return result
 
         if name == "locus_contradictions":
             return engine.find_contradictions(entity=arguments.get("entity"))
@@ -369,7 +385,7 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                     {
                         "chunk_id": c.chunk_id,
                         "doc_path": c.doc_path,
-                        "score": round(c.score, 4),
+                        "score": report_score(c.score),
                         "provenance": c.provenance,
                         "content": c.content[:600],
                     }
@@ -464,7 +480,7 @@ def _handle_cluster_tool(name: str, arguments: dict) -> dict:
                 {
                     "chunk_id": c.chunk_id,
                     "doc_path": c.doc_path,
-                    "score": round(c.score, 4),
+                    "score": report_score(c.score),
                     "provenance": c.provenance,
                     "content": c.content[:600],
                 }
