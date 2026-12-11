@@ -1,12 +1,12 @@
 # Locus — Claude Code Context
 
-Locus is a **vectorless RAG engine** with MCP integration. No embedding models, no vector databases, no GPU required. Six retrieval signals fused via Reciprocal Rank Fusion. Every result includes a provenance tag explaining why it was returned.
+Locus is a **vectorless RAG engine** with MCP integration. No embedding models, no vector databases, no GPU required. The default retrieval path is BM25 on SQLite FTS5; five graph and metadata signals are an opt-in re-rank (`mode="hybrid"`), fused with weighted Reciprocal Rank Fusion. Every result includes a provenance tag explaining why it was returned.
 
 ## Quick orientation
 
 ```bash
 pip install -e ".[dev]"
-pytest tests/ -v         # 280 tests, all should pass
+pytest tests/ -v         # all should pass (`pytest tests/ -q` prints the current count)
 locus --help             # CLI entry point
 ```
 
@@ -14,7 +14,7 @@ locus --help             # CLI entry point
 
 **Zero external dependencies** — everything uses Python stdlib. `sqlite3`, `re`, `pathlib`, `threading`, `http.server`, `hashlib`, `json`. This is a hard constraint — do not add runtime deps.
 
-**Six retrieval signals, all composable** — BM25, KGRetriever, LinkWalker, StructuralRetriever, RecencyRetriever, LinkPopularityRetriever. All return `list[ScoredChunk]`. All are fused in `LocusEngine.retrieve()` via `rrf_fuse()`. Adding a 7th signal means creating a new file in `locus/retrieval/`, adding it to `LocusEngine.__init__`, and adding it to the `rrf_fuse()` call.
+**BM25 first, five optional signals** — BM25 is stage 1 and the default (`mode="bm25"`). KGRetriever, LinkWalker, StructuralRetriever, RecencyRetriever and LinkPopularityRetriever re-rank the BM25 candidates only in `mode="hybrid"`, because the hybrid re-rank did not beat BM25 on the public BEIR test sets (see `docs/benchmarks.md`). All return `list[ScoredChunk]` and are fused in `LocusEngine.retrieve()` via `rrf_fuse()`. Adding a 7th signal means creating a new file in `locus/retrieval/`, adding it to `LocusEngine.__init__`, and adding it to the `rrf_fuse()` call.
 
 **SQLite everywhere** — corpus index, KG triples, entity aliases, bulletin entries. All in the `.locus/` store directory. No external databases.
 

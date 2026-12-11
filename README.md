@@ -315,4 +315,4 @@ MIT. See [LICENSE](https://github.com/jmiaie/locus/blob/main/LICENSE).
 
 ## Acknowledgements
 
-Locus is architecturally descended from [OMPA](https://github.com/jmiaie/ompa) (Obsidian-MemPalace-Agnostic), which pioneered the three-layer vault → palace → KG design for agent memory. The tiered bulletin board, temporal KG schema, and session lifecycle patterns are direct adaptations. The OMPA bridge enables seamless import of existing OMPA vaults.
+Locus is architecturally descended from [OMPA](https://github.com/jmiaie/ompa) (Obsidian-MemPalace-Agnostic). OMPA's three-layer vault → palace → KG design builds on [MemPalace](https://github.com/MemPalace/mempalace) and [obsidian-mind](https://github.com/breferrari/obsidian-mind), which OMPA's README credits. The tiered bulletin board, temporal KG schema, and session lifecycle patterns are direct adaptations. The OMPA bridge enables seamless import of existing OMPA vaults.
