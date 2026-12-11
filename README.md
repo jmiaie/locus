@@ -71,6 +71,8 @@ for chunk in chunks:
 print(engine.explain(chunks[0].chunk_id, query="JWT")["narrative"])
 ```
 
+LangChain, LlamaIndex and the OpenAI Agents SDK: optional adapters, for example `pip install "locus-rag[langchain]"`. See [docs/integrations.md](docs/integrations.md).
+
 MCP (Claude Desktop, Claude Code, Cursor, Windsurf):
 
 ```bash

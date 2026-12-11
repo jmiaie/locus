@@ -47,6 +47,10 @@ bench = ["rank_bm25>=0.2.2"]
 rerank = ["sentence-transformers>=3"]
 # Optional dense re-rank (locus.dense.DenseReranker); off by default
 dense = ["sentence-transformers>=3"]
+# Optional framework adapters (locus.integrations.*); the core stays zero-dependency
+langchain = ["langchain-core>=0.3"]
+llamaindex = ["llama-index-core>=0.11"]
+openai-agents = ["openai-agents>=0.2"]
 
 [project.scripts]
 locus = "locus.__main__:main"
