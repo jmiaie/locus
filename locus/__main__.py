@@ -8,6 +8,7 @@ import os
 import sys
 from pathlib import Path
 
+from .core import __version__
 from .hints import EMPTY_STORE_CLI, NO_MATCH_CLI, format_score, index_hint, report_score, store_is_empty
 
 
@@ -47,6 +48,8 @@ def main() -> None:
     )
     parser.add_argument("--store", default=os.environ.get("LOCUS_STORE", ".locus"), metavar="PATH",
                         help="Store directory (env LOCUS_STORE; default .locus)")
+    parser.add_argument("--version", action="version", version=f"locus {__version__}",
+                        help="Show the installed Locus version and exit")
 
     sub = parser.add_subparsers(dest="cmd", metavar="COMMAND")
 
