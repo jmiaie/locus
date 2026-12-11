@@ -1,0 +1,4 @@
+{"variant": "bm25", "n": 20, "model_load_s": null, "first_query_ms_p50_p95": [1.7, 4.9], "warm_query_ms_p50_p95": [1.5, 4.3], "torch_imported": false}
+{"variant": "lite", "n": 20, "model_load_s": 0.6, "first_query_ms_p50_p95": [6940.2, 10684.2], "warm_query_ms_p50_p95": [11.6, 24.6], "torch_imported": false}
+{"variant": "st", "n": 20, "model_load_s": 13.71, "first_query_ms_p50_p95": [7148.1, 10420.3], "warm_query_ms_p50_p95": [17.3, 49.9], "torch_imported": true}
+{"variant": "m2v:minishlab/potion-retrieval-32M", "n": 20, "model_load_s": 0.37, "first_query_ms_p50_p95": [40.0, 72.3], "warm_query_ms_p50_p95": [9.2, 14.9], "torch_imported": false}

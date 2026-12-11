@@ -186,6 +186,7 @@ pip install "locus-rag[llamaindex]"     # LlamaIndex retriever
 pip install "locus-rag[openai-agents]"  # OpenAI Agents SDK tools
 pip install "locus-rag[rerank]"         # optional cross-encoder reranker (sentence-transformers + PyTorch)
 pip install "locus-rag[dense]"          # optional dense re-rank (sentence-transformers + PyTorch)
+pip install "locus-rag[dense-lite]"     # the same dense re-rank on ONNX Runtime via fastembed, no PyTorch
 pip install "locus-rag[ompa]"           # OMPA vault bridge
 pip install "locus-rag[bench]"          # rank_bm25 baseline for benchmarks
 pip install "locus-rag[dev]"            # pytest, coverage
@@ -205,7 +206,7 @@ Sibling library: **[OMPA](https://github.com/jmiaie/ompa)** is the vault an agen
 
 ## Benchmarks
 
-On the full LongMemEval-S set (470 questions) Locus reaches **R@5 0.977** and **MRR@10 0.911** at **2.3 ms** per query, with **0 LLM calls**. An opt-in dense re-rank plus date-aware ranking lifts MRR to **0.937**. R@5 is the share of questions with an answer session in the top 5. Method and caveats: [docs/benchmarks.md](https://github.com/jmiaie/locus/blob/main/docs/benchmarks.md) and [`benchmarks/README.md`](https://github.com/jmiaie/locus/blob/main/benchmarks/README.md).
+On the full LongMemEval-S set (470 questions) Locus reaches **R@5 0.977** and **MRR@10 0.911** at **2.3 ms** per query, with **0 LLM calls**. An opt-in dense re-rank plus date-aware ranking lifts MRR to **0.937**. The dense re-rank also runs without PyTorch (`locus-rag[dense-lite]`): on these 470 questions its top-10 lists matched the PyTorch re-rank on every question. R@5 is the share of questions with an answer session in the top 5. Method and caveats: [docs/benchmarks.md](https://github.com/jmiaie/locus/blob/main/docs/benchmarks.md) and [`benchmarks/README.md`](https://github.com/jmiaie/locus/blob/main/benchmarks/README.md).
 
 On a 30-question stratified subset, run in one harness against default open-source libraries (not hosted vendor services; low power):
 
@@ -240,7 +241,7 @@ Layer diagram, the retrieval pipeline, analyzers and re-rank weights: [docs/arch
 - **Temporal knowledge graph.** Triples are extracted from prose during indexing. Query facts as of a date, traverse, pattern-match and find contradictions.
 - **Metadata filters.** Restrict results by path, frontmatter type, tags, date range or any frontmatter field. Filters never change scores.
 - **Incremental, deterministic indexing.** Unchanged files are skipped, changed files are replaced in place, and symlinks are not followed by default. Markdown, text, reStructuredText, AsciiDoc, HTML and common code and config files are indexed by default.
-- **Opt-in ranking extras, each measured.** Hybrid re-rank, RM3 query expansion, parent-child retrieval, a cross-encoder reranker, a dense re-rank, date-aware ranking, LLM query rewriting and structure-aware retrieval. All are off by default.
+- **Opt-in ranking extras, each measured.** Hybrid re-rank, RM3 query expansion, parent-child retrieval, a cross-encoder reranker, a dense re-rank (with or without PyTorch), date-aware ranking, LLM query rewriting and structure-aware retrieval. All are off by default.
 - **Operations.** `locus doctor` health checks, a file watcher, a multi-node cluster, snapshots, knowledge-graph export (GraphML, JSONL, DOT) and an OMPA vault importer.
 
 Each feature with its options and measured effect: [docs/features.md](https://github.com/jmiaie/locus/blob/main/docs/features.md). Structure-aware retrieval: [docs/structure-retrieval.md](https://github.com/jmiaie/locus/blob/main/docs/structure-retrieval.md).

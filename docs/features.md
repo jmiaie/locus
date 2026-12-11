@@ -182,6 +182,8 @@ LocusEngine(".locus", temporal=True)                                # or make it
 
 The first dense query on a new ~48-session corpus embeds every candidate document: about 12 s on 2 CPU threads. Later queries hit the embedding cache and take about 20-60 ms. Results are from one dataset. See the benchmark README for caveats and how they compare with the prototype.
 
+**Without PyTorch:** `pip install "locus-rag[dense-lite]"` and use `LiteDenseReranker` (`from locus.dense_lite import LiteDenseReranker`) in place of `DenseReranker`. It runs the same `all-MiniLM-L6-v2` model on ONNX Runtime through fastembed. On LongMemEval-S its top-10 lists matched `DenseReranker()` on 470 of 470 questions, so the numbers in the table above apply unchanged. It installs 29 packages and 188 MB instead of 67 packages and 5,586 MB, with an 87 MB model download, and is not faster on a new corpus (about 7 s on 4 threads). Measured 2026-12-11; report, rows and commands in [`benchmarks/published/2026-12-11-dense-lite/`](../benchmarks/published/2026-12-11-dense-lite/).
+
 ### LLM query transformations (optional)
 
 ```python
