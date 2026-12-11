@@ -268,9 +268,16 @@ class LocusEngine:
     def _fire(self, event: str, **data) -> None:
         self._hooks.fire(event, self, **data)
 
-    def index(self, path: str | Path, pattern: str = "**/*.md") -> dict:
+    def index(self, path: str | Path, pattern: str | None = None) -> dict:
         """
         Index a file or directory (incremental).
+
+        With no *pattern*, a directory is indexed with the default file set
+        (Markdown, text, RST, AsciiDoc, HTML, code and config files; see
+        :mod:`locus.memory.formats`).  Pass ``pattern="**/*.md"`` (or set
+        ``LOCUS_INDEX_EXTENSIONS=md``) for the Markdown-only default of
+        Locus <= 1.3.  Binary files are skipped; when any are, the result has
+        a ``skipped_binary`` count.
 
         Unchanged files are skipped (checksum dedup).  For new or changed
         files the chunks, the FTS5 postings and the KG triples extracted from
@@ -281,6 +288,11 @@ class LocusEngine:
         path = Path(path)
         self._fire("pre_index", path=str(path), pattern=pattern)
         if path.is_file():
+            from .memory.formats import is_binary
+            if is_binary(path):
+                result = {"files": 1, "chunks": 0, "triples": 0, "skipped_binary": 1}
+                self._fire("post_index", result=result)
+                return result
             chunks = self.corpus.add_file(path)
             triples = self.kg.replace_from_files([path]) if chunks else 0
             self._invalidate_cache()
@@ -296,6 +308,8 @@ class LocusEngine:
             "chunks": chunks,
             "triples": triples,
         }
+        if self.corpus.last_skipped_binary:
+            result["skipped_binary"] = self.corpus.last_skipped_binary
         self._fire("post_index", result=result)
         return result
 
@@ -309,7 +323,7 @@ class LocusEngine:
         self._fire("post_forget", result=result)
         return result
 
-    def sync(self, path: str | Path, pattern: str = "**/*.md") -> dict:
+    def sync(self, path: str | Path, pattern: str | None = None) -> dict:
         """Drop every indexed document and re-index *path* from scratch."""
         for doc in self.corpus.list_docs():
             self.corpus.remove_file(doc)
@@ -1258,7 +1272,7 @@ class LocusEngine:
         """Pairwise TF-IDF cosine similarities for all indexed documents."""
         return self._similarity.similarity_matrix()
 
-    def diff(self, path: str, pattern: str = "**/*.md") -> dict:
+    def diff(self, path: str, pattern: str | None = None) -> dict:
         """Preview what would change if *path* were re-indexed now.
 
         Returns counts/lists of new, changed, deleted, and unchanged files

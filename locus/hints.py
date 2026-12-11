@@ -14,13 +14,10 @@ import os
 from pathlib import Path
 
 from .memory.corpus import _EXCLUDE
+from .memory.formats import DEFAULT_EXTENSIONS, default_extensions
 
 # Plain-text formats Locus can read as UTF-8 and chunk usefully.
-TEXT_LIKE_EXTENSIONS = (
-    ".md", ".markdown", ".txt", ".rst", ".adoc", ".html", ".htm",
-    ".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".rb",
-    ".c", ".h", ".cpp", ".sh", ".sql", ".yaml", ".yml", ".toml", ".json",
-)
+TEXT_LIKE_EXTENSIONS = DEFAULT_EXTENSIONS
 
 EMPTY_STORE_CLI = "The store is empty; run: locus index <folder>"
 EMPTY_STORE_MCP = "store is empty, call locus_index first"
@@ -79,23 +76,33 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-def zero_match_hint(path: str | Path, pattern: str, *, mcp: bool = False) -> str:
-    """Explain why indexing *path* with *pattern* matched no files and what to try next."""
+def zero_match_hint(path: str | Path, pattern: str | None, *, mcp: bool = False,
+                    skipped_binary: int = 0) -> str:
+    """Explain why indexing *path* matched no files and what to try next.
+
+    *pattern* None means the default file set (see :mod:`locus.memory.formats`).
+    """
     root = Path(path)
     if not root.exists():
         return f"{path} does not exist."
     total, counts = _scan_extensions(root)
-    head = f"0 files matched {pattern} in {path}."
+    what = "the default file types" if pattern is None else pattern
+    head = f"0 files matched {what} in {path}."
+    if skipped_binary:
+        head += f" {_plural(skipped_binary, 'matching file')} looked binary and {'was' if skipped_binary == 1 else 'were'} skipped."
     if total == 0:
         return f"{head} The folder has no files."
+    usable = default_extensions() if pattern is None else frozenset()
     text = sorted(
-        ((n, ext) for ext, n in counts.items() if ext in TEXT_LIKE_EXTENSIONS),
+        ((n, ext) for ext, n in counts.items() if ext in TEXT_LIKE_EXTENSIONS and ext not in usable),
         key=lambda item: (-item[0], item[1]),
     )
     if not text:
+        if skipped_binary:
+            return head
         others = ", ".join(sorted(counts)[:5])
-        return (f"{head} The folder has {_plural(total, 'file')} ({others}), "
-                "none of them Markdown or another plain-text format.")
+        return (f"{head} The folder has {_plural(total, 'file')} ({others}), none of a supported "
+                f"text type. Supported by default: {', '.join(DEFAULT_EXTENSIONS)}.")
     n, ext = text[0]
     glob = f"**/*{ext}"
     how = f'pattern "{glob}"' if mcp else f"--pattern '{glob}'"
@@ -108,7 +115,8 @@ def zero_match_hint(path: str | Path, pattern: str, *, mcp: bool = False) -> str
             f"for example {how}.")
 
 
-def index_hint(engine, path: str | Path, pattern: str, result: dict, *, mcp: bool = False) -> str | None:
+def index_hint(engine, path: str | Path, pattern: str | None, result: dict, *,
+               mcp: bool = False) -> str | None:
     """A hint when indexing directory *path* matched 0 files, else None.
 
     Only globs again when the run added no chunks, so normal runs pay nothing.
@@ -118,7 +126,8 @@ def index_hint(engine, path: str | Path, pattern: str, result: dict, *, mcp: boo
         return None
     if root.is_dir() and engine.corpus.iter_files(root, pattern):
         return None
-    return zero_match_hint(root, pattern, mcp=mcp)
+    skipped = engine.corpus.last_skipped_binary if root.is_dir() else 0
+    return zero_match_hint(root, pattern, mcp=mcp, skipped_binary=skipped)
 
 
 # ---------------------------------------------------------------------------

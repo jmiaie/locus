@@ -120,7 +120,7 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
                 engine.set_index_options(contextual=bool(arguments["contextual"]))
             if "toc" in arguments:
                 engine.set_index_options(toc=bool(arguments["toc"]))
-            pattern = arguments.get("pattern", "**/*.md")
+            pattern = arguments.get("pattern") or None
             result = engine.index(arguments["path"], pattern=pattern)
             hint = index_hint(engine, arguments["path"], pattern, result, mcp=True)
             if hint:
@@ -259,7 +259,7 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
             return engine.kg.stats()
 
         if name == "locus_sync":
-            pattern = arguments.get("pattern", "**/*.md")
+            pattern = arguments.get("pattern") or None
             result = engine.sync(arguments["path"], pattern=pattern)
             hint = index_hint(engine, arguments["path"], pattern, result, mcp=True)
             if hint:
@@ -419,7 +419,7 @@ def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) ->
         if name == "locus_diff":
             return engine.diff(
                 path=arguments["path"],
-                pattern=arguments.get("pattern", "**/*.md"),
+                pattern=arguments.get("pattern") or None,
             )
 
         # Annotations & feedback

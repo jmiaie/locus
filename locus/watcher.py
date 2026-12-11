@@ -38,7 +38,7 @@ class LocusWatcher:
         self,
         engine,
         watch_dir: str | Path,
-        pattern: str = "**/*.md",
+        pattern: str | None = None,
         interval: float = 5.0,
         on_change: Callable[[str, str], None] = None,
     ):
@@ -46,7 +46,8 @@ class LocusWatcher:
         Args:
             engine:     LocusEngine to keep in sync.
             watch_dir:  Root directory to watch.
-            pattern:    Glob pattern for files to watch.
+            pattern:    Glob pattern for files to watch (default: the same
+                        default file set as ``LocusEngine.index``).
             interval:   Poll interval in seconds.
             on_change:  Optional callback(doc_path, event) where event is
                         "added", "updated", or "deleted".

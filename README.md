@@ -438,7 +438,7 @@ locus [--store PATH] COMMAND [args]
 
 | Command | Description |
 |:---|:---|
-| `index <path>` | Index files; `--pattern **/*.md`; chunking `--chunk-words --overlap-words --heading-context --boundaries words\|lines`; `--follow-symlinks no\|inside\|all` (default no) |
+| `index <path>` | Index files. Default file set: Markdown, `.txt`, `.rst`, `.adoc`, `.html`/`.htm` and common code and config files (`.py .js .ts .tsx .jsx .go .rs .java .rb .c .h .cpp .sh .sql .yaml .yml .toml .json`), case-insensitive; binary files skipped. `--pattern GLOB` indexes only that glob (`--pattern '**/*.md'` or env `LOCUS_INDEX_EXTENSIONS=md` for Markdown only); chunking `--chunk-words --overlap-words --heading-context --boundaries words\|lines`; `--follow-symlinks no\|inside\|all` (default no) |
 | `retrieve <query>` | Retrieve; `--limit 5 --mode bm25\|hybrid --as-of 2024-01-01 --track --raw`; filters `--path --exclude-path --type --tag --any-tag --date-from --date-to --in-force --meta K=V --filters JSON`; `--expand rm3`; `--parent section\|doc`; `--llm rewrite\|multi\|hyde` (optional, network) |
 | `explain <chunk_id>` | Explain retrieval; `--query "..."` |
 | `status` | Corpus + KG + bulletin + budget stats |
@@ -451,9 +451,9 @@ locus [--store PATH] COMMAND [args]
 | `kg-traverse <start>` | BFS traversal; `--depth 2 --direction out` |
 | `kg-match` | Pattern match; `--subject --predicate --obj --as-of` |
 | `forget <doc_path>` | Remove document from corpus |
-| `sync <path>` | Full reindex |
+| `sync <path>` | Full reindex (same default file set as `index`; `--pattern GLOB`) |
 | `reindex` | Rebuild the search index from stored chunks; `--backend fts5\|legacy` |
-| `watch <path>` | Auto-reindex on changes; `--interval 5` |
+| `watch <path>` | Auto-reindex on changes (same default file set as `index`); `--interval 5` |
 | `mcp` | Start MCP stdio server |
 | `serve` | Start HTTP JSON-RPC server; `--host 127.0.0.1 --port 7391 --token --cors-origin` |
 | `ingest-ompa <vault>` | Import OMPA vault |

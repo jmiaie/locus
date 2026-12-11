@@ -28,7 +28,7 @@ class CorpusDiff:
     # Public
     # ------------------------------------------------------------------
 
-    def diff(self, path: str | Path, pattern: str = "**/*.md") -> dict:
+    def diff(self, path: str | Path, pattern: str | None = None) -> dict:
         """Compare *path* against the current corpus.
 
         Returns a dict with keys:
@@ -76,7 +76,7 @@ class CorpusDiff:
             "total_indexed": len(indexed),
         }
 
-    def has_changes(self, path: str | Path, pattern: str = "**/*.md") -> bool:
+    def has_changes(self, path: str | Path, pattern: str | None = None) -> bool:
         """Return True if any new, changed, or deleted files exist."""
         result = self.diff(path, pattern=pattern)
         return bool(result["new"] or result["changed"] or result["deleted"])
