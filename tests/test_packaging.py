@@ -134,3 +134,34 @@ def test_construction_eval_paths_exist():
             assert (base / "docs" / p).is_file(), p
     for f in json.loads((base / "facts.json").read_text())["facts"]:
         assert (base / "docs" / f["source"]).is_file(), f["source"]
+
+
+# --- --version ----------------------------------------------------------------
+
+def test_cli_version_flag_module():
+    from locus import __version__
+    out = subprocess.run([sys.executable, "-m", "locus", "--version"],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == f"locus {__version__}"
+
+
+def test_cli_version_flag_with_store(tmp_path):
+    from locus import __version__
+    out = subprocess.run([sys.executable, "-m", "locus", "--store", str(tmp_path / "s"), "--version"],
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert __version__ in out.stdout
+    assert not (tmp_path / "s").exists()  # --version exits before any store is opened
+
+
+@pytest.mark.parametrize("script", ["locus", "locus-rag"])
+def test_installed_scripts_print_version(script):
+    import shutil
+    from locus import __version__
+    exe = shutil.which(script) or str(Path(sys.executable).with_name(script))
+    if not Path(exe).exists():
+        pytest.skip(f"{script} console script is not installed")
+    out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == f"locus {__version__}"

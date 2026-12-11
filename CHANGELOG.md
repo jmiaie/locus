@@ -12,6 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Opt-in contextual BM25. `LocusEngine(contextual=True)` or `locus index --contextual` prepends an extractive context line (document title, heading path, ISO date) to the text that is indexed. Returned chunk text is unchanged. An optional `context_hook` (or `locus index --context-llm`) may append one sentence; it is never called unless you pass it.
 - Opt-in heading-tree retrieval. `LocusEngine(toc=True)` or `locus index --toc` stores a table-of-contents index. `retrieve(..., toc=True)` or `locus retrieve --toc` runs BM25 inside the sections whose headings the query distinguishes, and falls back to flat BM25 otherwise. No learned scorer.
 - `retrieve_read` and the MCP tool `locus_retrieve_read`: a bounded retrieve-then-read loop over `retrieve`. With no model it follows identifier-like tokens (`AB-41`) and fuses steps with RRF. Pass `llm=` (MCP: `llm: true` with an API key) to refine with a caller-provided model. `max_steps` is clamped to 8.
+- `locus --version` and `locus-rag --version` print the installed version (for example `locus 1.3.1`) and exit 0. The flag works with or without `--store` and before any subcommand.
 
 Defaults are unchanged. The in-repo wiki harness matches the pre-change run on every ablation row.
 
