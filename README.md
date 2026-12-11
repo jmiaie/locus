@@ -12,6 +12,7 @@ Retrieval your agent can explain: BM25 and a temporal knowledge graph over your 
 [![Version](https://img.shields.io/badge/version-1.3.1-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](https://github.com/jmiaie/locus/blob/main/pyproject.toml)
 [![48 MCP Tools](https://img.shields.io/badge/MCP%20tools-48-blueviolet)](docs/tools.md)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-blueviolet?logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus)
 
 [Quick start](#quick-start) &nbsp;·&nbsp;
 [Benchmarks](#benchmarks) &nbsp;·&nbsp;
@@ -724,7 +725,30 @@ dot -Tpng knowledge.dot -o knowledge.png
 pip install locus-rag          # macOS / Linux: python3 -m pip install locus-rag · Windows: py -3 -m pip install locus-rag
 ```
 
-Locus is also described for the MCP registry in [`server.json`](server.json) (`uvx locus-rag mcp --store PATH`).
+Locus is listed on the official [MCP Registry](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus) as
+`io.github.jmiaie/locus`, described by [`server.json`](server.json).
+
+### Install via MCP Registry
+
+Clients that install from the registry run `uvx locus-rag mcp --store PATH`. To add it yourself with `uvx` (no `pip install` needed):
+
+```bash
+claude mcp add locus -- uvx locus-rag mcp --store /path/to/.locus
+```
+
+Or in a client's `mcpServers` config:
+
+```json
+{
+  "mcpServers": {
+    "locus": {
+      "command": "uvx",
+      "args": ["locus-rag", "mcp", "--store", "/path/to/.locus"]
+    }
+  }
+}
+```
+
 Since 1.1.0 the wheel installs both a `locus` and a `locus-rag` console script (same CLI). On 1.0.0, which has
 only `locus`, use `uvx --from locus-rag locus mcp`.
 
