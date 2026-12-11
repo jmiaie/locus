@@ -354,7 +354,7 @@ def architecture(theme):
          f'orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="{t["muted"]}"/></marker></defs>']
     if REPO == "locus":
         p += box(20, 30, 230, 150, "Your agent / app", ["Claude Code, Cursor, Codex,", "Claude Desktop, scripts"], t)
-        p += box(20, 220, 230, 150, "Interfaces", ["MCP stdio: 47 tools, 4 prompts", "CLI: locus ...", "Python: LocusEngine",
+        p += box(20, 220, 230, 150, "Interfaces", ["MCP stdio: 48 tools, 4 prompts", "CLI: locus ...", "Python: LocusEngine",
                                                    "HTTP JSON-RPC (token)"], t)
         p += arrow(135, 180, 135, 218, t)
         p += box(300, 30, 270, 150, "Stage 1: BM25 (default)", ["SQLite FTS5, Porter + stop-words",

@@ -46,7 +46,7 @@ Every `tools/list` entry, in both profiles, carries an MCP `annotations` object 
 
 | Tool | Description |
 |:---|:---|
-| `locus_index` | Index a file or directory; skips unchanged files. Without `pattern`, indexes Markdown, `.txt`, `.rst`, `.adoc`, `.html`/`.htm` and common code and config files (env `LOCUS_INDEX_EXTENSIONS` overrides; `pattern: "**/*.md"` for Markdown only); binary files are skipped. Opt-in `contextual` (extractive BM25 prefix; `context_llm` appends one LLM sentence) and `toc` (heading tree) |
+| `locus_index` | Index a file or directory; skips unchanged files. Without `pattern`, indexes Markdown, `.txt`, `.rst`, `.adoc`, `.html`/`.htm` and common code and config files (env `LOCUS_INDEX_EXTENSIONS` overrides; `pattern: "**/*.md"` for Markdown only); binary files are skipped, and inside virtual-environment, tool-cache and editor folders only Markdown is taken. Opt-in `contextual` (extractive BM25 prefix; `context_llm` appends one LLM sentence) and `toc` (heading tree) |
 | `locus_retrieve` | BM25 retrieval (FTS5) with optional hybrid re-rank — returns chunks with provenance tags. Opt-in `toc` constrains BM25 to heading-tree sections |
 | `locus_retrieve_read` | Bounded retrieve-then-read loop over `locus_retrieve` (heuristic, or an optional caller-configured LLM). Fuses steps with RRF |
 | `locus_explain` | Explain *why* a chunk was retrieved for a query |

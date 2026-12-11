@@ -10,7 +10,7 @@ locus [--store PATH] COMMAND [args]
 
 | Command | Description |
 |:---|:---|
-| `index <path>` | Index files. Default file set: Markdown, `.txt`, `.rst`, `.adoc`, `.html`/`.htm` and common code and config files (`.py .js .ts .tsx .jsx .go .rs .java .rb .c .h .cpp .sh .sql .yaml .yml .toml .json`), case-insensitive; binary files skipped. `--pattern GLOB` indexes only that glob (`--pattern '**/*.md'` or env `LOCUS_INDEX_EXTENSIONS=md` for Markdown only); chunking `--chunk-words --overlap-words --heading-context --boundaries words\|lines`; `--follow-symlinks no\|inside\|all` (default no) |
+| `index <path>` | Index files. Default file set: Markdown, `.txt`, `.rst`, `.adoc`, `.html`/`.htm` and common code and config files (`.py .js .ts .tsx .jsx .go .rs .java .rb .c .h .cpp .sh .sql .yaml .yml .toml .json`), case-insensitive; binary files skipped; inside virtual-environment, tool-cache and editor folders (`.venv`, `site-packages`, `.mypy_cache`, `.vscode` and similar) only Markdown is taken. `--pattern GLOB` indexes only that glob (`--pattern '**/*.md'` or env `LOCUS_INDEX_EXTENSIONS=md` for Markdown only); chunking `--chunk-words --overlap-words --heading-context --boundaries words\|lines`; `--follow-symlinks no\|inside\|all` (default no) |
 | `retrieve <query>` | Retrieve; `--limit 5 --mode bm25\|hybrid --as-of 2024-01-01 --track --raw`; filters `--path --exclude-path --type --tag --any-tag --date-from --date-to --in-force --meta K=V --filters JSON`; `--expand rm3`; `--parent section\|doc`; `--llm rewrite\|multi\|hyde` (optional, network) |
 | `explain <chunk_id>` | Explain retrieval; `--query "..."` |
 | `status` | Corpus + KG + bulletin + budget stats |

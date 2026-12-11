@@ -44,6 +44,16 @@ _UNSET = object()
 
 _EXCLUDE = {".locus", ".palace", ".git", ".obsidian", "__pycache__", "node_modules"}
 
+# Virtual-environment, tool-cache, editor and version-control folders.  With no
+# pattern, only Markdown is taken from them (as before the default file set
+# grew); the other default file types there are installed packages and tool
+# output, not the user's documents.  An explicit pattern is not affected.
+_DEFAULT_SKIP_DIRS = frozenset({
+    ".venv", "venv", "site-packages", ".tox", ".nox", ".eggs",
+    ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    ".idea", ".vscode", ".hg", ".svn",
+})
+
 STOPWORDS = frozenset({
     "a", "an", "the", "and", "or", "but", "in", "on", "at", "to", "for",
     "of", "with", "by", "from", "is", "are", "was", "were", "be", "been",
@@ -156,11 +166,13 @@ def iter_index_files(
     With no *pattern* the default file set is used: every file whose
     extension (case-insensitive) is in :func:`locus.memory.formats.default_extensions`
     (Markdown, text, RST, AsciiDoc, HTML, common code and config; env
-    ``LOCUS_INDEX_EXTENSIONS`` overrides it).  An explicit *pattern* applies
-    as is, exactly as before.
+    ``LOCUS_INDEX_EXTENSIONS`` overrides it).  Inside virtual-environment,
+    tool-cache and editor folders (``.venv``, ``site-packages``,
+    ``.mypy_cache``, ``.vscode``, ...) the default set is Markdown only.  An
+    explicit *pattern* applies as is.
 
-    Binary files (a NUL byte in the first block) are left out; pass a list as
-    *skipped_binary* to collect them.
+    Binary files (a NUL byte in the first block) are left out, with or without
+    a pattern; pass a list as *skipped_binary* to collect them.
 
     Tool directories (``.locus``, ``.git``, ...) are skipped.  Symlinks (the
     file itself or any directory between *root* and it) are handled by
@@ -170,7 +182,7 @@ def iter_index_files(
     * ``"inside"`` — follow only links that resolve inside *root*.
     * ``True`` — follow every link (the behaviour before 1.2).
     """
-    from .formats import default_extensions, is_binary
+    from .formats import MARKDOWN_EXTENSIONS, default_extensions, is_binary
     root = Path(root)
     mode = _symlink_mode(follow_symlinks)
     real_root = root.resolve()
@@ -180,6 +192,9 @@ def iter_index_files(
         if exts is not None and f.suffix.lower() not in exts:
             continue
         if any(ex in f.parts for ex in _EXCLUDE):
+            continue
+        if (exts is not None and f.suffix.lower() not in MARKDOWN_EXTENSIONS
+                and not _DEFAULT_SKIP_DIRS.isdisjoint(f.relative_to(root).parts[:-1])):
             continue
         if mode is not True:
             linked = False
