@@ -246,6 +246,35 @@ def test_excluded_directories_still_skipped(tmp_path):
 
 # --- sync / diff / MCP / watcher use the same file set ---------------------------
 
+def test_default_set_takes_only_markdown_from_environment_and_tool_folders(tmp_path):
+    docs = tmp_path / "project"
+    (docs / "guide").mkdir(parents=True)
+    (docs / "guide" / "setup.md").write_text("# Setup\n\nInstall the gatevalve driver.\n")
+    (docs / "guide" / "notes.txt").write_text("Plain notes about the pumphouse.\n")
+    (docs / "settings.json").write_text('{"name": "reservoir"}\n')
+    for junk in (".venv/lib/python3.12/site-packages/pkg", "venv/lib", ".tox/py312", ".mypy_cache/3.12",
+                 ".pytest_cache", ".ruff_cache", ".vscode", ".idea"):
+        d = docs / junk
+        d.mkdir(parents=True)
+        (d / "module.py").write_text("x = 1\n")
+        (d / "settings.json").write_text("{}\n")
+    (docs / ".venv" / "README.md").write_text("# Vendored readme\n\nIndexed before, still indexed.\n")
+
+    def rel(files):
+        return sorted(str(f.relative_to(docs)) for f in files)
+
+    # No pattern: the new file types are skipped inside those folders; Markdown is taken as before.
+    assert rel(iter_index_files(docs)) == [".venv/README.md", "guide/notes.txt", "guide/setup.md", "settings.json"]
+    # The Markdown-only pattern gives what it always gave.
+    assert rel(iter_index_files(docs, "**/*.md")) == [".venv/README.md", "guide/setup.md"]
+    # An explicit pattern is not affected by the skip list.
+    assert ".venv/lib/python3.12/site-packages/pkg/module.py" in rel(iter_index_files(docs, "**/*.py"))
+    # A root that itself sits inside such a folder is indexed normally.
+    inner = docs / ".venv" / "lib"
+    (inner / "local.txt").write_text("Notes kept next to the environment.\n")
+    assert [f.name for f in iter_index_files(inner)] == ["local.txt"]
+
+
 def test_sync_then_diff_no_spurious_changes(tmp_path, mixed):
     eng = LocusEngine(store_path=tmp_path / "s")
     eng.sync(mixed)

@@ -13,9 +13,9 @@ Both libraries are by Micap AI. They share a local-first stance (SQLite, no requ
 | | Locus | OMPA |
 | --- | --- | --- |
 | Job | Explainable retrieval over your files | Persistent agent memory (write path + search) |
-| Package | `pip install locus-rag` (this repo, 1.3.1) | `pip install ompa` |
+| Package | `pip install locus-rag` (this repo, 1.4.0) | `pip install ompa` |
 | Requires | Python 3.11+, zero runtime dependencies | Python 3.10+, Typer / Rich / python-frontmatter; optional `ompa[semantic]` for local embeddings |
-| You point it at | A folder of markdown files (default pattern `**/*.md`) | A vault (`ao init`) |
+| You point it at | A folder of documents (Markdown, text, HTML, RST, AsciiDoc and code by default; `--pattern '**/*.md'` for Markdown only) | A vault (`ao init`) |
 | Typical commands | `locus index ./notes` then `locus retrieve "…"` | `ao init`, `ao write-note`, `ao search`, `ao session-start` |
 | What you get back | Chunks tagged `via=bm25` on the default path. `--mode hybrid` can also tag `kg`, `link`, `structural`, `recency`, or `link_pop`. `explain` returns a narrative | Notes with path, line span, and content hash |
 | Memory shape | Chunk index + temporal knowledge graph | Vault + palace (wings/rooms) + temporal knowledge graph |

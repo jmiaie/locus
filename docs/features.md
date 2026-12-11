@@ -277,7 +277,7 @@ Locus Doctor
 [WARN]  bulletin             Tier 0 (pinned) is full - oldest entries will be demoted
 [PASS]  entity_resolver      14 aliases registered
 [PASS]  store_size           3.21 MB at .locus
-[PASS]  version              Locus v1.3.1
+[PASS]  version              Locus v1.4.0
 
 Result: 5 pass  1 warn  0 fail
 ```
