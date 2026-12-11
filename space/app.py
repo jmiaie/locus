@@ -207,4 +207,6 @@ def build() -> gr.Blocks:
 app = build()
 
 if __name__ == "__main__":
-    app.launch()
+    # A Space turns Gradio's server-side rendering on.  With it this page came up blank on the
+    # Space (Gradio 6.33.0), so the page is rendered in the browser instead.
+    app.launch(ssr_mode=False)
