@@ -1,0 +1,185 @@
+"""
+Locus browser demo (a Gradio app, written for a free Hugging Face Space).
+
+The page searches the 14 sample notes of ``locus demo``. The index is built
+once at startup in a temporary folder and is only ever read: visitors cannot
+add documents, and searches are not recorded (``retrieve`` writes nothing
+unless tracking is asked for, and this page never asks). So there is no
+visitor data to keep apart.
+
+The examples are ``locus.demo.EXAMPLES``, the same four the terminal demo
+runs. No model is called and nothing is sent anywhere.
+
+Run it locally:  pip install -r requirements.txt && python app.py
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+
+import gradio as gr
+
+from locus import __version__, demo
+
+MAX_QUERY = 300  # characters
+TYPES = ["any", "runbook", "incident", "policy", "decision", "meeting", "handbook", "faq"]
+_lock = threading.Lock()
+
+_work = Path(tempfile.mkdtemp(prefix="locus-space-"))
+NOTES, STORE, _ = demo.prepare(_work / "locus-demo")
+ENGINE, INDEXED = demo.open_engine(NOTES, STORE)
+NOTE_PATHS = sorted(p.relative_to(NOTES).as_posix() for p in NOTES.rglob("*.md"))
+BY_KEY = {e.key: e for e in demo.EXAMPLES}
+
+
+def _run_for(question: str, as_of: str, doc_type: str, read: bool, limit: int) -> demo.Run:
+    filters: dict = {}
+    flags = []
+    if as_of:
+        filters["as_of"] = as_of
+        flags.append(f"--in-force {as_of}")
+    if doc_type and doc_type != "any":
+        filters["type"] = doc_type
+        flags.append(f"--type {doc_type}")
+    if read:
+        flags.append("--read")
+    return demo.Run(label="results", flags=" ".join(flags), filters=filters or None, read=bool(read), limit=limit)
+
+
+def search(question, as_of, doc_type, read, limit):
+    question = " ".join((question or "").split())[:MAX_QUERY]
+    as_of = (as_of or "").strip()
+    if not question:
+        return "Type a question first."
+    if as_of and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):
+        return "Write the date as YYYY-MM-DD, for example 2025-06-01, or leave it empty."
+    if doc_type not in TYPES:
+        doc_type = "any"
+    run = _run_for(question, as_of, doc_type, bool(read), int(limit))
+    with _lock:
+        result = demo.ask(ENGINE, question, run)
+    command = demo.command_for(question, run, "locus-demo/.locus", cli="locus")
+    out = [f"The same search in a terminal:\n\n```bash\n{command}\n```"]
+    if result.steps:
+        out.append("The read loop ran these searches:\n\n" + "\n".join(f"- {s}" for s in result.steps))
+    if not result.hits:
+        out.append(
+            "**No results.** Locus matches words (and their stems), not meanings. "
+            "Try words that appear in the notes, or remove a filter."
+        )
+    for h in result.hits:
+        where = f"`{h.doc_path}` > {h.section}" if h.section else f"`{h.doc_path}`"
+        matched = ", ".join(h.matched_terms) or "none in this passage"
+        text = h.text or "(heading only)"
+        out.append(
+            f"**{h.rank}. {where}**\n\n> {text}\n\n"
+            + ("" if result.steps else f"score {h.score:.2f} · ")
+            + f"via {h.provenance} · matched terms: {matched}\n\n"
+            f"*Why:* {h.narrative}"
+        )
+    return "\n\n".join(out)
+
+
+def load_example(key):
+    """Fill the form with one of the four worked examples (its most telling variation)."""
+    example = BY_KEY[key]
+    run = example.runs[0 if key == "why" else 1]
+    filters = run.filters or {}
+    as_of, doc_type = filters.get("as_of", ""), filters.get("type", "any")
+    note = f"**{example.title}.** {example.shows}\n\n**What to notice:** {example.takeaway}"
+    return (
+        example.question,
+        as_of,
+        doc_type,
+        run.read,
+        note,
+        search(example.question, as_of, doc_type, run.read, 5),
+    )
+
+
+def show_note(path):
+    if path not in NOTE_PATHS:
+        return "Pick a note."
+    return f"```markdown\n{(NOTES / path).read_text(encoding='utf-8').strip()}\n```"
+
+
+INTRO = f"""
+# Locus demo: search a folder of notes, and see why each result came back
+
+[Locus](https://github.com/jmiaie/locus) is explainable search over your own documents, for you or
+for an AI agent. This page runs Locus {__version__} over {INDEXED.get("files", 0)} sample notes from a
+made-up company (a handbook, runbooks, decision records, an incident report and meeting notes).
+No model is called: results come from a keyword index, and every result says which words matched.
+
+Pick one of the four examples, or type your own question. The index is read-only and your
+searches are not stored. This is a public demo server, so please do not type anything private.
+"""
+
+OUTRO = (
+    """
+### What this demo does not show
+
+"""
+    + "\n".join(f"- {line}" for line in demo.LIMITS)
+    + """
+
+### Run it yourself
+
+```bash
+uvx --from git+https://github.com/jmiaie/locus locus demo      # the same four examples in your terminal
+uvx locus-rag --store ~/.locus index ~/notes                   # index a folder of your own
+claude mcp add locus -- uvx locus-rag mcp --store ~/.locus     # give it to an agent
+```
+
+Source for this page: [`space/app.py`](https://github.com/jmiaie/locus/blob/main/space/app.py). MIT licensed.
+The sample notes are invented and were written for this demo.
+"""
+)
+
+
+def build() -> gr.Blocks:
+    # Buttons are not offered as API endpoints.  LOCUS_DEMO_API=undocumented opens them for a local test.
+    quiet = {"api_visibility": os.environ.get("LOCUS_DEMO_API", "private")}
+    with gr.Blocks(title="Locus demo", analytics_enabled=False) as page:
+        gr.Markdown(INTRO)
+        with gr.Tabs():
+            with gr.Tab("Search"):
+                with gr.Row():
+                    buttons = [
+                        (gr.Button(f"{i}. {e.title}", size="sm"), e.key) for i, e in enumerate(demo.EXAMPLES, 1)
+                    ]
+                about = gr.Markdown()
+                question = gr.Textbox(label="Question", value=demo.EXAMPLES[0].question, max_length=MAX_QUERY)
+                with gr.Row():
+                    as_of = gr.Textbox(label="In force on (YYYY-MM-DD, optional)", value="", max_length=10)
+                    doc_type = gr.Dropdown(TYPES, value="any", label="Kind of document")
+                    read = gr.Checkbox(label="Follow IDs found in the top results (read loop)", value=False)
+                    limit = gr.Slider(1, 8, value=5, step=1, label="Results")
+                go = gr.Button("Search", variant="primary")
+                results = gr.Markdown()
+            with gr.Tab("The sample notes"):
+                gr.Markdown("The folder Locus indexed. Each note is a plain Markdown file with a few lines of frontmatter.")
+                picker = gr.Dropdown(NOTE_PATHS, value=NOTE_PATHS[0], label="Note")
+                note_text = gr.Markdown(show_note(NOTE_PATHS[0]))
+        gr.Markdown(OUTRO)
+
+        inputs = [question, as_of, doc_type, read, limit]
+        go.click(search, inputs, results, **quiet)
+        question.submit(search, inputs, results, **quiet)
+        for button, key in buttons:
+            button.click(
+                lambda k=key: load_example(k), None, [question, as_of, doc_type, read, about, results], **quiet
+            )
+        picker.change(show_note, picker, note_text, **quiet)
+    page.queue(max_size=32, default_concurrency_limit=4)
+    return page
+
+
+app = build()
+
+if __name__ == "__main__":
+    app.launch()
