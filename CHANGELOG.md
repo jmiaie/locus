@@ -13,6 +13,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 - Docs only: the README acknowledgements link MemPalace and obsidian-mind, the projects OMPA's design builds on. `docs/locus-vs-ompa.md` uses the `ompa` and `ompa-mcp` command names that OMPA 1.3.0 introduced. `CLAUDE.md` describes the current default (BM25, with the five other signals as an opt-in re-rank).
 
+### Documentation
+
+- Local models guide, [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md): setup for llama.cpp, LM Studio, Jan, Open WebUI (through `mcpo`) and Ollama, with what was run and what is only matched to vendor documentation. Includes a tool-calling test of the 8 core tools with four small local models, and a known issue in 1.4.0: the tool list advertises `".locus"` as the `store_path` default, which small models and `mcpo` send back, so calls can read an empty store unless the server is started from the folder that holds `.locus`. Scripts and transcripts: `benchmarks/published/2026-12-11-local-models/`.
+
 ---
 
 ## [1.4.0] - 2026-12-11
