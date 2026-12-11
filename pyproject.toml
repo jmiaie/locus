@@ -47,6 +47,8 @@ bench = ["rank_bm25>=0.2.2"]
 rerank = ["sentence-transformers>=3"]
 # Optional dense re-rank (locus.dense.DenseReranker); off by default
 dense = ["sentence-transformers>=3"]
+# Same dense re-rank, MiniLM on ONNX Runtime via fastembed: no PyTorch (locus.dense_lite.LiteDenseReranker)
+dense-lite = ["fastembed>=0.9.0"]
 # Optional framework adapters (locus.integrations.*); the core stays zero-dependency
 langchain = ["langchain-core>=0.3"]
 llamaindex = ["llama-index-core>=0.11"]
