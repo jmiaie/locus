@@ -177,7 +177,8 @@ class LocusEngine:
         leaves the stored tree alone and keeps flat BM25 as the retrieve
         default. See :mod:`locus.retrieval.toc`.
         """
-        self.store_path = Path(store_path)
+        # A leading ~ is expanded here: Windows cmd and older PowerShell pass it through literally.
+        self.store_path = Path(store_path).expanduser()
         self.store_path.mkdir(parents=True, exist_ok=True)
         mode = retrieval_mode or _default_mode()
         if mode not in RETRIEVAL_MODES:
@@ -285,7 +286,7 @@ class LocusEngine:
         never touched.  Returns counts of files, chunks added and KG triples
         extracted in this call.
         """
-        path = Path(path)
+        path = Path(path).expanduser()
         self._fire("pre_index", path=str(path), pattern=pattern)
         if path.is_file():
             from .memory.formats import is_binary
@@ -1278,7 +1279,7 @@ class LocusEngine:
         Returns counts/lists of new, changed, deleted, and unchanged files
         without modifying the corpus.
         """
-        return self._diff.diff(path, pattern=pattern)
+        return self._diff.diff(Path(path).expanduser(), pattern=pattern)
 
     # ------------------------------------------------------------------
     # Annotations & feedback

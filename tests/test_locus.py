@@ -3740,3 +3740,18 @@ def test_ompa_bridge_rejects_unknown_kg_version(tmp_path):
     with pytest.raises(OMPASchemaError, match="version 2"):
         OMPABridge(engine, vault_path=vault).ingest()
     assert engine.corpus.doc_count() == 0
+
+
+def test_tilde_in_store_and_index_paths_expands_to_home(tmp_path, monkeypatch):
+    """`--store ~/.locus index ~/notes` must not create a folder named "~" when the shell passes ~ through."""
+    home = tmp_path / "home"
+    (home / "notes").mkdir(parents=True)
+    (home / "notes" / "a.md").write_text("# A\n\nalpha beta gamma\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(tmp_path)
+    engine = LocusEngine(store_path="~/.locus")
+    assert engine.store_path == home / ".locus"
+    assert engine.index("~/notes")["files"] == 1
+    assert engine.diff("~/notes")["unchanged"] == 1
+    assert not (tmp_path / "~").exists()
