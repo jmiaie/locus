@@ -3636,6 +3636,98 @@ def test_server_json_matches_package():
     assert f"mcp-name: {manifest['name']}" in readme
 
 
+# The README and the docs pages it hands its long sections to.
+_README_PAGES = (
+    "README.md",
+    "docs/architecture.md",
+    "docs/features.md",
+    "docs/cli.md",
+    "docs/benchmarks.md",
+    "docs/deployment.md",
+)
+
+
+def _md_without_fences(path):
+    lines, fenced = [], False
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif not fenced:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _md_anchors(path):
+    """GitHub-style heading anchors of a Markdown file."""
+    import re
+    seen, anchors = {}, set()
+    for line in _md_without_fences(path).split("\n"):
+        m = re.match(r"#{1,6}\s+(.*)", line)
+        if not m:
+            continue
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m.group(1).strip()).replace("`", "")
+        slug = re.sub(r"[^\w\- ]", "", text.lower()).replace(" ", "-")
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        anchors.add(slug if n == 0 else f"{slug}-{n}")
+    return anchors
+
+
+def test_readme_links_into_the_repo_resolve():
+    import re
+    broken = []
+    for rel in _README_PAGES:
+        page = _ROOT / rel
+        for target in re.findall(r"\]\(([^)\s]+)\)", _md_without_fences(page)):
+            own = re.match(r"https://github\.com/jmiaie/locus/(?:blob|tree)/main/(.*)", target)
+            if own:  # the README links to its own repo by full URL so the links also work on PyPI
+                file_part, _, anchor = own.group(1).partition("#")
+                dest = _ROOT / file_part
+            elif re.match(r"[a-z][a-z0-9+.-]*:", target):
+                continue  # other http(s) links and mailto: are not checked here
+            else:
+                file_part, _, anchor = target.partition("#")
+                dest = (page.parent / file_part).resolve() if file_part else page
+            if not dest.exists():
+                broken.append(f"{rel}: {target} (no such file)")
+            elif anchor and dest.suffix == ".md" and anchor not in _md_anchors(dest):
+                broken.append(f"{rel}: {target} (no such heading)")
+    assert broken == []
+
+
+def test_readme_first_screen_and_install_table():
+    import re
+    import tomllib
+    readme = (_ROOT / "README.md").read_text(encoding="utf-8")
+    first_screen = readme.split("## Quick start", 1)[0]
+    assert readme.startswith("<!-- mcp-name: io.github.jmiaie/locus -->")
+    for needle in (
+        "Search your documents, and see why.",
+        "docs/locus-vs-ompa.md",
+        "R@5 **0.977**",
+        "uvx locus-rag mcp --store",
+        "docs/assets/demo.gif",
+        "Works with",
+        "pypi.org/project/locus-rag",
+        "license-MIT",
+        "MCP%20Registry",
+    ):
+        assert needle in first_screen, needle
+    assert (_ROOT / "docs" / "assets" / "demo.gif").stat().st_size < 1_500_000
+    install = readme.split("\n## Install\n", 1)[1].split("\n## ", 1)[0]
+    for client in ("Claude Desktop", "Claude Code", "Cursor", "VS Code", "Codex", "Windsurf"):
+        assert client in install, client
+    server_args = ["locus-rag", "mcp", "--store", "/path/to/.locus"]
+    blocks = re.findall(r"```json\n(.*?)```", install, re.S)
+    assert len(blocks) == 2
+    assert json.loads(blocks[0])["mcpServers"]["locus"] == {"command": "uvx", "args": server_args}
+    assert json.loads(blocks[1])["servers"]["locus"] == {"type": "stdio", "command": "uvx", "args": server_args}
+    (toml_block,) = re.findall(r"```toml\n(.*?)```", install, re.S)
+    assert tomllib.loads(toml_block)["mcp_servers"]["locus"] == {"command": "uvx", "args": server_args}
+    (add_mcp,) = re.findall(r"code --add-mcp '(\{.*?\})'", install)
+    assert json.loads(add_mcp) == {"name": "locus", "type": "stdio", "command": "uvx", "args": server_args}
+
+
 def test_ompa_bridge_rejects_unknown_kg_version(tmp_path):
     import sqlite3
     from locus.bridge.ompa import OMPABridge, OMPASchemaError

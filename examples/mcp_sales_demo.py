@@ -259,7 +259,6 @@ def run_demo(keep: bool = False) -> int:
   Companion stack:
     Locus        = explainable retrieval   (this repo)
     OMPA         = vault memory + temporal KG
-    CognitionOS  = compliance product on top of both
 """.rstrip()
     )
 
