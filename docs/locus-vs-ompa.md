@@ -55,7 +55,7 @@ Locus ships `OMPABridge` in the core. It reads the vault's markdown and `.palace
 ## Install either in thirty seconds
 
 ```bash
-# Retrieval over files (three notes: a single note scores 0.0000, because BM25 IDF collapses)
+# Retrieval over files (three notes: a single note gets a tiny score such as 0.000001, because BM25 IDF collapses)
 pip install locus-rag
 mkdir notes
 printf '# Auth\n\nJWT tokens are validated on every request by the gateway.\n' > notes/auth.md

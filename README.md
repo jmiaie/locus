@@ -27,7 +27,7 @@ Retrieval your agent can explain: BM25 and a temporal knowledge graph over your 
 
 ## Quick start
 
-Thirty seconds, Python 3.11+, nothing else to install. The corpus is three notes on purpose: with one note, BM25 IDF collapses and the CLI prints `score=0.0000` even though the note is the hit.
+Thirty seconds, Python 3.11+, nothing else to install. The corpus is three notes on purpose: with one note, BM25 IDF collapses, so the note is still the hit but its score is tiny (the CLI prints `score=0.000001`).
 
 ```bash
 pip install locus-rag     # macOS / Linux: python3 -m pip install locus-rag · Windows: py -3 -m pip install locus-rag

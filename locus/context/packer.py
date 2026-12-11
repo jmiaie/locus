@@ -19,6 +19,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from ..hints import format_score
+
 if TYPE_CHECKING:
     from ..retrieval.bm25 import ScoredChunk
 
@@ -152,7 +154,7 @@ class ContextPacker:
             for i, chunk in enumerate(doc_chunks, 1):
                 meta_parts = [f"via {chunk.provenance}"]
                 if hasattr(chunk, "score"):
-                    meta_parts.append(f"score={chunk.score:.4f}")
+                    meta_parts.append(f"score={format_score(chunk.score)}")
                 parts.append(f"*[{meta_parts[0]}]*")
                 parts.append(chunk.content)
 

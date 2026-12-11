@@ -12,11 +12,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Opt-in contextual BM25. `LocusEngine(contextual=True)` or `locus index --contextual` prepends an extractive context line (document title, heading path, ISO date) to the text that is indexed. Returned chunk text is unchanged. An optional `context_hook` (or `locus index --context-llm`) may append one sentence; it is never called unless you pass it.
 - Opt-in heading-tree retrieval. `LocusEngine(toc=True)` or `locus index --toc` stores a table-of-contents index. `retrieve(..., toc=True)` or `locus retrieve --toc` runs BM25 inside the sections whose headings the query distinguishes, and falls back to flat BM25 otherwise. No learned scorer.
 - `retrieve_read` and the MCP tool `locus_retrieve_read`: a bounded retrieve-then-read loop over `retrieve`. With no model it follows identifier-like tokens (`AB-41`) and fuses steps with RRF. Pass `llm=` (MCP: `llm: true` with an API key) to refine with a caller-provided model. `max_steps` is clamped to 8.
+- First-run hints. When `locus index` or `locus sync` matches 0 files in a directory, the JSON on stdout is unchanged and a `hint:` line on stderr says why and which `--pattern` to try (for example `--pattern '**/*.txt'` for a folder of `.txt` files). The MCP tools `locus_index` and `locus_sync` add an optional `hint` key in the same case.
+- Empty-store hints. `locus retrieve` on a store with no documents prints `No results. The store is empty; run: locus index <folder>` (with `--raw`, the hint goes to stderr and stdout stays `[]`). On a non-empty store with no match it prints `No results. Try fewer or different words.` The MCP tools `locus_retrieve` and `locus_retrieve_read` add `hint: "store is empty, call locus_index first"` only when the store has 0 documents.
 
 Defaults are unchanged. The in-repo wiki harness matches the pre-change run on every ablation row.
 
 ### Changed
 
+- Score display: a positive score that would round to `0.0000` (for example a one-document corpus, where BM25 IDF collapses) now shows two significant digits (`score=0.000001`) in the CLI, `--raw`, MCP results and context packs. Display only: scoring and ranking are unchanged.
 - Docs: the Engineering Wiki smoke test no longer reports default R@5 1.000. A 2026-12-01 re-run of `benchmarks/run.py --no-latency` (seed 42, 113 queries, Python 3.12.3; two runs, same quality) scores default BM25 R@5 0.9204, MRR 0.7233. The 2026-10-20 repeat file is unchanged and is an archive of that day. LongMemEval-S R@5 0.977 / MRR@10 0.911 / 2.3 ms is a different benchmark and is unchanged.
 
 ---
