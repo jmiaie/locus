@@ -8,6 +8,14 @@ _PATTERN_DESC = (
     "(env LOCUS_INDEX_EXTENSIONS overrides it). Binary files are skipped."
 )
 
+# Shared schema for the optional per-call store override.  It carries no
+# ``default``: clients that fill schema defaults (and models that copy them)
+# would otherwise send ".locus" and miss the store the server was started with.
+_STORE_PATH = {
+    "type": "string",
+    "description": "Another store to use for this call. Omit to use the server's store.",
+}
+
 TOOLS: dict[str, dict] = {
     # ------------------------------------------------------------------
     # Core RAG
@@ -48,7 +56,7 @@ TOOLS: dict[str, dict] = {
                         "Off when omitted."
                     ),
                 },
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["path"],
         },
@@ -118,7 +126,7 @@ TOOLS: dict[str, dict] = {
                         "the store to have been indexed with toc. Off when omitted."
                     ),
                 },
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["query"],
         },
@@ -155,7 +163,7 @@ TOOLS: dict[str, dict] = {
                     "type": "boolean", "default": False,
                     "description": "Record the fused hits in the bulletin. Default false.",
                 },
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["query"],
         },
@@ -172,7 +180,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "chunk_id": {"type": "string", "description": "Chunk ID from a prior locus_retrieve call."},
                 "query": {"type": "string", "description": "The query to explain against (optional but recommended)."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["chunk_id"],
         },
@@ -191,7 +199,7 @@ TOOLS: dict[str, dict] = {
                 "valid_from": {"type": "string"},
                 "valid_to": {"type": "string"},
                 "source": {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["subject", "predicate", "object"],
         },
@@ -203,7 +211,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "entity": {"type": "string"},
                 "as_of": {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["entity"],
         },
@@ -212,7 +220,7 @@ TOOLS: dict[str, dict] = {
         "description": "Knowledge graph statistics.",
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     "locus_contradictions": {
@@ -224,7 +232,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "entity": {"type": "string", "description": "Optional entity to scope."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
         },
     },
@@ -235,7 +243,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "alias": {"type": "string"},
                 "canonical": {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["alias", "canonical"],
         },
@@ -246,7 +254,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "threshold": {"type": "number", "default": 0.75},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
         },
     },
@@ -259,7 +267,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "token_limit": {"type": "integer", "default": 1500},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
         },
     },
@@ -269,7 +277,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "chunk_id": {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["chunk_id"],
         },
@@ -278,14 +286,14 @@ TOOLS: dict[str, dict] = {
         "description": "Warm context open: corpus + KG + bulletin + resolver stats, hot-tier content.",
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     "locus_wrap_up": {
         "description": "Session close: tick bulletin decay, return summary stats.",
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     # ------------------------------------------------------------------
@@ -295,7 +303,7 @@ TOOLS: dict[str, dict] = {
         "description": "Full status: corpus, KG, bulletin, budget, resolver.",
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     "locus_forget": {
@@ -304,7 +312,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "doc_path": {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["doc_path"],
         },
@@ -316,7 +324,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "path": {"type": "string"},
                 "pattern": {"type": "string", "description": _PATTERN_DESC},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["path"],
         },
@@ -336,7 +344,7 @@ TOOLS: dict[str, dict] = {
                 "token_budget": {"type": "integer", "default": 4000, "description": "Max tokens for packed_context."},
                 "rerank":       {"type": "boolean", "default": True, "description": "Apply heuristic re-ranking after RRF."},
                 "as_of":        {"type": "string", "description": "Temporal filter YYYY-MM-DD."},
-                "store_path":   {"type": "string", "default": ".locus"},
+                "store_path":   _STORE_PATH,
             },
             "required": ["query"],
         },
@@ -345,14 +353,14 @@ TOOLS: dict[str, dict] = {
         "description": "Query cache statistics: size, hit rate, hits, misses.",
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     "locus_clear_cache": {
         "description": "Manually invalidate the query result cache.",
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     # ------------------------------------------------------------------
@@ -371,7 +379,7 @@ TOOLS: dict[str, dict] = {
                 "max_depth":        {"type": "integer", "default": 2},
                 "predicate_filter": {"type": "array", "items": {"type": "string"}, "description": "Only follow these predicates."},
                 "direction":        {"type": "string", "enum": ["out", "in", "both"], "default": "both"},
-                "store_path":       {"type": "string", "default": ".locus"},
+                "store_path":       _STORE_PATH,
             },
             "required": ["start"],
         },
@@ -391,7 +399,7 @@ TOOLS: dict[str, dict] = {
                 "predicate": {"type": "string", "default": "*"},
                 "obj":       {"type": "string", "default": "*", "description": "Object pattern ('*' for any)."},
                 "as_of":     {"type": "string", "description": "Temporal filter YYYY-MM-DD."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
         },
     },
@@ -402,7 +410,7 @@ TOOLS: dict[str, dict] = {
         ),
         "input_schema": {
             "type": "object",
-            "properties": {"store_path": {"type": "string", "default": ".locus"}},
+            "properties": {"store_path": _STORE_PATH},
         },
     },
     "locus_export_kg": {
@@ -416,7 +424,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "path":       {"type": "string", "description": "Output file path."},
                 "format":     {"type": "string", "enum": ["graphml", "jsonl", "dot"], "description": "Export format (auto from extension if omitted)."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["path"],
         },
@@ -433,7 +441,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "vault_path": {"type": "string", "description": "Path to the OMPA vault root."},
                 "pattern":    {"type": "string", "default": "**/*.md"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["vault_path"],
         },
@@ -449,7 +457,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "qa_file":  {"type": "string", "description": "Path to JSON QA file."},
                 "k_values": {"type": "array", "items": {"type": "integer"}, "default": [1, 3, 5]},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["qa_file"],
         },
@@ -524,7 +532,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "question":   {"type": "string"},
                 "max_depth":  {"type": "integer", "default": 3},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["question"],
         },
@@ -542,7 +550,7 @@ TOOLS: dict[str, dict] = {
                 "entity_b":         {"type": "string"},
                 "max_depth":        {"type": "integer", "default": 3},
                 "predicate_filter": {"type": "array", "items": {"type": "string"}},
-                "store_path":       {"type": "string", "default": ".locus"},
+                "store_path":       _STORE_PATH,
             },
             "required": ["entity_a", "entity_b"],
         },
@@ -558,7 +566,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "doc_path":   {"type": "string"},
                 "limit":      {"type": "integer", "default": 20},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["doc_path"],
         },
@@ -573,7 +581,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "limit":      {"type": "integer", "default": 20},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
         },
     },
@@ -591,7 +599,7 @@ TOOLS: dict[str, dict] = {
                 "path":       {"type": "string", "default": "", "description": "Sub-directory within repo."},
                 "pattern":    {"type": "string", "default": "*.md"},
                 "token":      {"type": "string", "description": "GitHub PAT (or set GITHUB_TOKEN env var)."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["repo"],
         },
@@ -611,7 +619,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "query":          {"type": "string"},
                 "max_expansions": {"type": "integer", "default": 5},
-                "store_path":     {"type": "string", "default": ".locus"},
+                "store_path":     _STORE_PATH,
             },
             "required": ["query"],
         },
@@ -628,7 +636,7 @@ TOOLS: dict[str, dict] = {
                 "queries":    {"type": "array", "items": {"type": "string"}, "description": "List of query variants."},
                 "limit":      {"type": "integer", "default": 5},
                 "as_of":      {"type": "string", "description": "Temporal filter YYYY-MM-DD."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["queries"],
         },
@@ -644,7 +652,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "entity":     {"type": "string"},
                 "as_of":      {"type": "string", "description": "Temporal filter YYYY-MM-DD."},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["entity"],
         },
@@ -659,7 +667,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "output_path": {"type": "string", "description": "Destination archive path (e.g. backup.tar.gz)."},
-                "store_path":  {"type": "string", "default": ".locus"},
+                "store_path":  _STORE_PATH,
             },
             "required": ["output_path"],
         },
@@ -704,7 +712,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "doc_path":   {"type": "string", "description": "Path of the reference document."},
                 "limit":      {"type": "integer", "default": 5},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["doc_path"],
         },
@@ -720,7 +728,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "path":       {"type": "string"},
                 "pattern":    {"type": "string", "description": _PATTERN_DESC},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["path"],
         },
@@ -740,7 +748,7 @@ TOOLS: dict[str, dict] = {
                 "chunk_id":   {"type": "string"},
                 "label":      {"type": "string"},
                 "note":       {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["chunk_id", "label"],
         },
@@ -751,7 +759,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "chunk_id":   {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["chunk_id"],
         },
@@ -762,7 +770,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "label":      {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["label"],
         },
@@ -778,7 +786,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "chunk_id":   {"type": "string"},
                 "query":      {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["chunk_id", "query"],
         },
@@ -794,7 +802,7 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "chunk_id":   {"type": "string"},
                 "query":      {"type": "string"},
-                "store_path": {"type": "string", "default": ".locus"},
+                "store_path": _STORE_PATH,
             },
             "required": ["chunk_id", "query"],
         },
