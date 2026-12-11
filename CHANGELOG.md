@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `locus demo`: a one-command walkthrough on sample data. It copies 14 sample notes (a made-up company's handbook, runbooks, decision records, an incident report and meeting notes, shipped inside the package) to `./locus-demo`, indexes them into a store inside that folder and runs four worked examples: why a result matched (`retrieve` and `explain`), what was in force on a date (`--in-force`), following an ID from one note to another (`--read`) and narrowing to one kind of document (`--type`). Each example prints the command behind it, and the output ends with what the demo does not show. `--dir PATH` picks the folder and `--reset` restores the sample notes. The demo never reads or writes the default store and refuses a folder it did not create. Guide: `docs/demo.md`. The examples are data in `locus.demo.EXAMPLES`, and `tests/test_demo.py` checks each one's expected result.
+
 ---
 
 ## [1.4.0] - 2026-12-11
