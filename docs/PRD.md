@@ -31,7 +31,7 @@ carrying a provenance tag, and all of it in the Python standard library.
 |---|---|---|
 | Developer running an agent in Claude Code / Claude Desktop / Cursor | Already has notes or an OMPA vault; wants the agent to look things up | One `claude mcp add` line, no model downloads, answers with sources |
 | Small team with a shared docs vault | Wants retrieval on a laptop or a small box, no infra | Local SQLite store, optional HTTP transport behind a token |
-| Builder of a regulated product (CognitionOS, per README) | Must show why a passage was returned | `locus_explain` narratives and provenance on every chunk |
+| Builder of a regulated product | Must show why a passage was returned | `locus_explain` narratives and provenance on every chunk |
 
 **Assumption:** these are the intended users based on the README "Companion stack" section. There is no usage
 data in the repository.
@@ -174,7 +174,7 @@ For LongMemEval: recall@k of the evidence sessions.
 
 - Positioning: "explainable, dependency-free retrieval for agent memory". The differentiator is provenance plus temporal KG,
   not raw accuracy. Until public numbers exist, the README should not claim accuracy parity with vector search.
-- Pricing: Locus is MIT and free. **Assumption:** any commercial offer sits in CognitionOS, not in Locus. Owner to confirm.
+- Pricing: Locus is MIT and free. **Assumption:** any commercial offer sits outside Locus. Owner to confirm.
 
 ## 11. Risks
 
