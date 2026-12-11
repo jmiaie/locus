@@ -10,6 +10,35 @@ claude mcp add locus -- locus mcp --store /path/to/.locus
 
 That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use that store unless a call passes `store_path`.
 
+## Tool profiles
+
+The server has two tool profiles. **`core` is the default**: 8 core tools for "search your documents, and see why". **`full`** serves every tool in the table below.
+
+| Tool | Read-only | Why it is in `core` |
+|:---|:---|:---|
+| `locus_index` | no | Build or update the index (unchanged files are skipped) |
+| `locus_retrieve` | yes | The main search call, with provenance on every hit |
+| `locus_retrieve_read` | yes | Search, read, and follow identifiers for multi-step questions |
+| `locus_explain` | yes | Why a chunk came back for a query |
+| `locus_status` | yes | What is indexed, and which profile is running |
+| `locus_inspect` | yes | Top terms and entities of one document |
+| `locus_related_docs` | yes | Similar documents, no embeddings |
+| `locus_forget` | no (destructive) | Remove a document that should not be searched |
+
+Knowledge-graph, bulletin and session, cluster, snapshot, annotation, feedback and bridge tools are in `full` only. To get every tool back:
+
+```bash
+claude mcp add locus -- locus mcp --store /path/to/.locus --profile full
+# or set the env var for the server process
+LOCUS_MCP_PROFILE=full locus mcp --store /path/to/.locus
+```
+
+`--profile` wins over `LOCUS_MCP_PROFILE`. An unknown value exits with an error. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. Calling a tool that the active profile hides returns a tool error (`isError: true`) that names `--profile full`. In `core`, the `locus_status` description also says that more tools exist under `full`, and the server prints one line to stderr at startup.
+
+### Tool annotations
+
+Every `tools/list` entry, in both profiles, carries an MCP `annotations` object with `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools. Read-only is judged by what a user can see: documents, knowledge graph, aliases, labels, feedback, the cluster registry and files on disk. `locus_retrieve` records hits in the hot-context bulletin by default (`track: true`) and is still marked read-only; pass `track: false` for a call that writes nothing. Destructive tools are `locus_forget`, `locus_sync`, `locus_restore`, `locus_remove_node`, `locus_add_node` (replaces a node of the same name), and `locus_export_kg` and `locus_snapshot` (overwrite their output file). `openWorldHint` is true only for `locus_ingest_github` and for the opt-in LLM paths of `locus_index` (`context_llm`) and `locus_retrieve_read` (`llm`).
+
 ## MCP Tools
 
 <details>

@@ -800,3 +800,151 @@ TOOLS: dict[str, dict] = {
         },
     },
 }
+
+
+# ----------------------------------------------------------------------
+# Tool profiles
+# ----------------------------------------------------------------------
+# "core" is the default: a small, retrieval-focused set ("search your documents,
+# and see why"). "full" serves every tool in TOOLS. Choose with --profile or
+# LOCUS_MCP_PROFILE; the flag wins over the env var.
+
+PROFILE_ENV = "LOCUS_MCP_PROFILE"
+DEFAULT_PROFILE = "core"
+
+CORE_TOOLS: tuple[str, ...] = (
+    "locus_index",
+    "locus_retrieve",
+    "locus_retrieve_read",
+    "locus_explain",
+    "locus_status",
+    "locus_inspect",
+    "locus_related_docs",
+    "locus_forget",
+)
+
+PROFILES: dict[str, tuple[str, ...]] = {
+    "core": CORE_TOOLS,
+    "full": tuple(TOOLS),
+}
+
+
+def resolve_profile(flag: str | None = None, environ: dict | None = None) -> str:
+    """Return the active profile name: *flag*, else $LOCUS_MCP_PROFILE, else core.
+
+    Raises ValueError for an unknown name so callers can exit with a clear message.
+    """
+    import os
+    env = os.environ if environ is None else environ
+    raw = flag if flag is not None else env.get(PROFILE_ENV)
+    if raw is None or not str(raw).strip():
+        return DEFAULT_PROFILE
+    name = str(raw).strip().lower()
+    if name not in PROFILES:
+        source = "--profile" if flag is not None else PROFILE_ENV
+        raise ValueError(
+            f"Unknown {source} value {raw!r}; choose one of: {', '.join(PROFILES)}"
+        )
+    return name
+
+
+def profile_tools(profile: str | None) -> tuple[str, ...]:
+    """Tool names served by *profile*. ``None`` means every tool (no gating)."""
+    if profile is None:
+        return PROFILES["full"]
+    return PROFILES[profile]
+
+
+# ----------------------------------------------------------------------
+# MCP tool annotations (readOnlyHint / destructiveHint / idempotentHint /
+# openWorldHint), sent with every tools/list entry. Not related to
+# locus/annotations.py, which stores chunk labels.
+#
+# readOnlyHint is judged by user-visible state: the indexed documents, the
+# knowledge graph, aliases, labels, feedback, the cluster registry and files on
+# disk. locus_retrieve records hits in the hot-context bulletin by default
+# (track=true); that only changes hot-context ranking, so it stays read-only.
+# openWorldHint is true only where a call can reach the network: GitHub
+# ingest, and the opt-in LLM paths (context_llm on locus_index, llm on
+# locus_retrieve_read).
+# ----------------------------------------------------------------------
+
+def _ro(title: str, open_world: bool = False) -> dict:
+    return {
+        "title": title,
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": open_world,
+    }
+
+
+def _rw(title: str, *, destructive: bool = False, idempotent: bool = False,
+        open_world: bool = False) -> dict:
+    return {
+        "title": title,
+        "readOnlyHint": False,
+        "destructiveHint": destructive,
+        "idempotentHint": idempotent,
+        "openWorldHint": open_world,
+    }
+
+
+TOOL_ANNOTATIONS: dict[str, dict] = {
+    # Core RAG
+    "locus_index":            _rw("Index files", idempotent=True, open_world=True),
+    "locus_retrieve":         _ro("Search documents"),
+    "locus_retrieve_read":    _ro("Search, read and refine", open_world=True),
+    "locus_explain":          _ro("Explain a result"),
+    "locus_status":           _ro("Store status"),
+    "locus_inspect":          _ro("Inspect a document"),
+    "locus_related_docs":     _ro("Related documents"),
+    "locus_forget":           _rw("Remove a document", destructive=True, idempotent=True),
+    "locus_sync":             _rw("Full reindex", destructive=True, idempotent=True),
+    "locus_diff":             _ro("Compare folder to index"),
+    "locus_prepare_context":  _ro("Prepare context"),
+    "locus_multi_retrieve":   _ro("Search several queries"),
+    "locus_expand_query":     _ro("Expand a query"),
+    "locus_top_terms":        _ro("Top terms"),
+    # Knowledge graph
+    "locus_add_fact":         _rw("Add a fact"),
+    "locus_query_entity":     _ro("Facts about an entity"),
+    "locus_kg_stats":         _ro("Knowledge graph stats"),
+    "locus_kg_traverse":      _ro("Walk the knowledge graph"),
+    "locus_kg_match":         _ro("Match facts"),
+    "locus_contradictions":   _ro("Find contradictions"),
+    "locus_add_alias":        _rw("Add an alias", idempotent=True),
+    "locus_suggest_aliases":  _ro("Suggest aliases"),
+    "locus_timeline":         _ro("Entity timeline"),
+    "locus_reason":           _ro("Multi-hop reasoning"),
+    "locus_find_paths":       _ro("Paths between entities"),
+    "locus_export_kg":        _rw("Export knowledge graph", destructive=True, idempotent=True),
+    # Bulletin and session
+    "locus_hot_context":      _ro("Hot context"),
+    "locus_promote":          _rw("Pin a chunk", idempotent=True),
+    "locus_session_start":    _ro("Start a session"),
+    "locus_wrap_up":          _rw("Wrap up a session"),
+    # Cache, health, evaluation
+    "locus_cache_stats":      _ro("Cache stats"),
+    "locus_clear_cache":      _rw("Clear query cache", idempotent=True),
+    "locus_doctor":           _ro("Health check"),
+    "locus_benchmark":        _ro("Run a benchmark"),
+    # Bridges
+    "locus_ingest_ompa":      _rw("Import an OMPA vault", idempotent=True),
+    "locus_ingest_github":    _rw("Import from GitHub", open_world=True),
+    # Cluster
+    "locus_cluster_retrieve": _ro("Search a cluster"),
+    "locus_add_node":         _rw("Add a cluster node", destructive=True, idempotent=True),
+    "locus_remove_node":      _rw("Remove a cluster node", destructive=True, idempotent=True),
+    "locus_list_nodes":       _ro("List cluster nodes"),
+    # Snapshots
+    "locus_snapshot":         _rw("Save a snapshot", destructive=True, idempotent=True),
+    "locus_restore":          _rw("Restore a snapshot", destructive=True),
+    "locus_snapshot_info":    _ro("Inspect a snapshot"),
+    # Annotations and feedback
+    "locus_annotate":         _rw("Label a chunk"),
+    "locus_get_annotations":  _ro("Chunk labels"),
+    "locus_chunks_with_label": _ro("Chunks with a label"),
+    "locus_mark_relevant":    _rw("Mark relevant"),
+    "locus_mark_irrelevant":  _rw("Mark irrelevant"),
+}

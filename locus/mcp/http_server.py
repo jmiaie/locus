@@ -17,6 +17,9 @@ Security defaults:
   - without a token, only loopback Host headers are served (DNS-rebinding guard);
     a browser Origin must be loopback or the --cors-origin value
 
+Tool profiles work as in the stdio server: ``core`` by default, every tool
+with ``--profile full`` or ``LOCUS_MCP_PROFILE=full``.
+
 Zero external dependencies — uses stdlib http.server only.
 
 Usage:
@@ -38,6 +41,7 @@ import logging
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from ..core import LocusEngine, __version__
+from .tools import profile_tools, resolve_profile
 
 logger = logging.getLogger(__name__)
 
@@ -74,13 +78,15 @@ def _build_handler(
     engine: LocusEngine,
     token: str | None = None,
     cors_origin: str | None = None,
+    profile: str | None = None,
 ) -> type:
-    """Return a handler class closed over engine, token and CORS origin."""
+    """Return a handler class closed over engine, token, CORS origin and profile."""
 
     class _Handler(BaseHTTPRequestHandler):
         _engine = engine
         _token = token
         _cors_origin = cors_origin
+        _profile = profile
 
         # ----------------------------------------------------------------
         # Auth
@@ -147,11 +153,11 @@ def _build_handler(
                 if not self._authorized():
                     self._send_json({"error": "Unauthorized"}, 401)
                     return
-                from .tools import TOOLS
+                from .server import _list_tools
                 self._send_json({
                     "tools": [
-                        {"name": k, "description": v["description"]}
-                        for k, v in TOOLS.items()
+                        {"name": t["name"], "description": t["description"]}
+                        for t in _list_tools(self._profile)["tools"]
                     ]
                 })
             else:
@@ -187,7 +193,7 @@ def _build_handler(
                 )
                 return
 
-            response = _dispatch(request, self._engine)
+            response = _dispatch(request, self._engine, profile=self._profile)
             self._send_json(response)
 
         def log_message(self, fmt, *args) -> None:  # silence default access log
@@ -196,9 +202,19 @@ def _build_handler(
     return _Handler
 
 
-def _dispatch(request: dict, engine: LocusEngine) -> dict:
-    """Handle a single JSON-RPC request and return a response dict."""
-    from .server import _list_tools, _call_tool, _handle_resources_list, _handle_resources_read
+def _dispatch(request: dict, engine: LocusEngine, profile: str | None = None) -> dict:
+    """Handle a single JSON-RPC request and return a response dict.
+
+    ``profile=None`` serves every tool (no gating); servers built with
+    make_server() always pass a resolved profile.
+    """
+    from .server import (
+        _call_tool,
+        _handle_resources_list,
+        _handle_resources_read,
+        _list_tools,
+        _tool_response,
+    )
     from .prompts import list_prompts, render_prompt
 
     req_id = request.get("id")
@@ -213,10 +229,12 @@ def _dispatch(request: dict, engine: LocusEngine) -> dict:
                 "serverInfo": {"name": "locus-http", "version": __version__},
             }
         elif method == "tools/list":
-            result = _list_tools()
+            result = _list_tools(profile)
         elif method == "tools/call":
-            tool_result = _call_tool(params.get("name", ""), params.get("arguments", {}), engine=engine)
-            result = {"content": [{"type": "text", "text": json.dumps(tool_result, indent=2)}]}
+            tool_result = _call_tool(
+                params.get("name", ""), params.get("arguments", {}), engine=engine, profile=profile
+            )
+            result = _tool_response(tool_result)
         elif method == "resources/list":
             result = _handle_resources_list(engine)
         elif method == "resources/read":
@@ -272,8 +290,14 @@ def make_server(
     port: int = 7391,
     token: str | None = None,
     cors_origin: str | None = None,
+    profile: str | None = None,
 ) -> HTTPServer:
-    """Build (but do not start) the HTTP server, enforcing the bind policy."""
+    """Build (but do not start) the HTTP server, enforcing the bind policy.
+
+    ``profile`` is ``"core"`` or ``"full"``; ``None`` reads ``LOCUS_MCP_PROFILE``
+    and falls back to ``core``. An unknown name raises ValueError.
+    """
+    profile = resolve_profile(profile)
     if not is_loopback(host) and not token:
         raise ValueError(
             f"Refusing to bind {host!r} without a token: pass --token for any "
@@ -281,8 +305,10 @@ def make_server(
         )
     if cors_origin == "*":
         raise ValueError("Wildcard CORS is not allowed; pass an explicit origin")
-    handler = _build_handler(engine, token=token, cors_origin=cors_origin)
-    return HTTPServer((host, port), handler)
+    handler = _build_handler(engine, token=token, cors_origin=cors_origin, profile=profile)
+    server = HTTPServer((host, port), handler)
+    server.locus_profile = profile
+    return server
 
 
 def _raise_interrupt(signum, frame):  # pragma: no cover - exercised via the container smoke test
@@ -307,11 +333,18 @@ def serve(
     port: int = 7391,
     token: str | None = None,
     cors_origin: str | None = None,
+    profile: str | None = None,
 ) -> None:
     """Start the HTTP server (blocking)."""
-    server = make_server(engine, host=host, port=port, token=token, cors_origin=cors_origin)
+    from .server import profile_startup_hint
+    server = make_server(
+        engine, host=host, port=port, token=token, cors_origin=cors_origin, profile=profile
+    )
     _stop_on_sigterm()
     logger.info("Locus HTTP server at http://%s:%d", host, port)
+    hint = profile_startup_hint(server.locus_profile)
+    if hint:
+        logger.info(hint)
     if token:
         logger.info("Auth enabled — Bearer token required")
     try:
@@ -329,12 +362,18 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=7391)
     parser.add_argument("--token", default=None, help="Bearer token (required for non-loopback hosts)")
     parser.add_argument("--cors-origin", default=None, help="Allowed browser origin (CORS off by default)")
+    from .server import add_profile_argument
+    add_profile_argument(parser)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
-    serve(
-        LocusEngine(store_path=args.store),
-        host=args.host,
-        port=args.port,
-        token=args.token,
-        cors_origin=args.cors_origin,
-    )
+    try:
+        serve(
+            LocusEngine(store_path=args.store),
+            host=args.host,
+            port=args.port,
+            token=args.token,
+            cors_origin=args.cors_origin,
+            profile=args.profile,
+        )
+    except ValueError as e:
+        parser.exit(2, f"error: {e}\n")

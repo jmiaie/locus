@@ -14,6 +14,10 @@ Usage:
 
 Tool calls use the store given by --store unless the call passes its own
 ``store_path`` argument.
+
+Tool profiles: the server starts with the ``core`` profile (a small,
+retrieval-focused tool set) unless ``--profile full`` or
+``LOCUS_MCP_PROFILE=full`` asks for every tool. The flag wins over the env var.
 """
 
 import argparse
@@ -25,7 +29,14 @@ from typing import TYPE_CHECKING
 
 from ..core import LocusEngine, __version__
 from ..hints import EMPTY_STORE_MCP, index_hint, report_score, store_is_empty
-from .tools import TOOLS
+from .tools import (
+    CORE_TOOLS,
+    PROFILE_ENV,
+    TOOL_ANNOTATIONS,
+    TOOLS,
+    profile_tools,
+    resolve_profile,
+)
 from .prompts import list_prompts, render_prompt
 
 if TYPE_CHECKING:
@@ -56,17 +67,59 @@ def _get_cluster(cluster_path: str):
     return _clusters[cluster_path]
 
 
-def _list_tools() -> dict:
+def _more_tools_note() -> str:
+    return (
+        f" This server runs the core tool profile ({len(CORE_TOOLS)} of {len(TOOLS)} tools). "
+        f"Knowledge-graph, bulletin, cluster, snapshot and feedback tools are available "
+        f"when the server starts with --profile full (or {PROFILE_ENV}=full)."
+    )
+
+
+def profile_startup_hint(profile: str) -> str | None:
+    """One stderr line saying which profile is active, or None for full."""
+    if profile == "full":
+        return None
+    return (
+        f"locus: serving the {profile} tool profile ({len(profile_tools(profile))} of "
+        f"{len(TOOLS)} tools). Use --profile full or {PROFILE_ENV}=full for all tools."
+    )
+
+
+def _list_tools(profile: str | None = None) -> dict:
+    """tools/list result. ``profile=None`` lists every tool (no gating)."""
+    tools = []
+    for name in profile_tools(profile):
+        spec = TOOLS[name]
+        description = spec["description"]
+        if profile == "core" and name == "locus_status":
+            description += _more_tools_note()
+        tools.append({
+            "name": name,
+            "description": description,
+            "inputSchema": spec["input_schema"],
+            "annotations": dict(TOOL_ANNOTATIONS[name]),
+        })
+    return {"tools": tools}
+
+
+def _hidden_tool_error(name: str, profile: str) -> dict:
     return {
-        "tools": [
-            {
-                "name": name,
-                "description": spec["description"],
-                "inputSchema": spec["input_schema"],
-            }
-            for name, spec in TOOLS.items()
-        ]
+        "error": (
+            f"{name} is not available in the {profile} tool profile. "
+            f"Restart the Locus MCP server with --profile full "
+            f"(or set {PROFILE_ENV}=full) to use it."
+        ),
+        "tool": name,
+        "profile": profile,
     }
+
+
+def _tool_response(result: dict) -> dict:
+    """Wrap a tool result as MCP tools/call content."""
+    response = {"content": [{"type": "text", "text": json.dumps(result, indent=2)}]}
+    if isinstance(result, dict) and "profile" in result and result.get("tool") and result.get("error"):
+        response["isError"] = True
+    return response
 
 
 def _has_traversal(path: str) -> bool:
@@ -89,9 +142,17 @@ def _resolve_engine(arguments: dict, engine: LocusEngine | None) -> LocusEngine 
     return _get_engine(_default_store)
 
 
-def _call_tool(name: str, arguments: dict, engine: LocusEngine | None = None) -> dict:
+def _call_tool(
+    name: str,
+    arguments: dict,
+    engine: LocusEngine | None = None,
+    profile: str | None = None,
+) -> dict:
+    """Run one tool. ``profile=None`` allows every tool (no gating)."""
     if name not in TOOLS:
         return {"error": f"Unknown tool: {name}"}
+    if name not in profile_tools(profile):
+        return _hidden_tool_error(name, profile)
 
     try:
         # Cluster tools — separate code path
@@ -546,11 +607,20 @@ def _error(req_id, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
-def main(store_path: str = ".locus") -> None:
+def main(store_path: str = ".locus", profile: str | None = None) -> None:
+    """Run the stdio server.
+
+    ``profile`` is ``"core"`` or ``"full"``; ``None`` reads ``LOCUS_MCP_PROFILE``
+    and falls back to ``core``. An unknown name raises ValueError.
+    """
     global _default_store
+    profile = resolve_profile(profile)
     store_path = str(store_path)
     _default_store = store_path
     default_engine = _get_engine(store_path)
+    hint = profile_startup_hint(profile)
+    if hint:
+        print(hint, file=sys.stderr, flush=True)
 
     request: dict | None = None
     while True:
@@ -581,21 +651,16 @@ def main(store_path: str = ".locus") -> None:
                 })
 
             elif method == "tools/list":
-                _send({"jsonrpc": "2.0", "id": req_id, "result": _list_tools()})
+                _send({"jsonrpc": "2.0", "id": req_id, "result": _list_tools(profile)})
 
             elif method == "tools/call":
                 result = _call_tool(
                     name=params["name"],
                     arguments=params.get("arguments", {}),
                     engine=default_engine,
+                    profile=profile,
                 )
-                _send({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [{"type": "text", "text": json.dumps(result, indent=2)}]
-                    },
-                })
+                _send({"jsonrpc": "2.0", "id": req_id, "result": _tool_response(result)})
 
             # Resources
             elif method == "resources/list":
@@ -659,8 +724,26 @@ def main(store_path: str = ".locus") -> None:
 def cli(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Locus MCP stdio server")
     parser.add_argument("--store", default=".locus")
+    add_profile_argument(parser)
     args = parser.parse_args(argv)
-    main(store_path=args.store)
+    try:
+        profile = resolve_profile(args.profile)
+    except ValueError as e:
+        parser.exit(2, f"error: {e}\n")
+    main(store_path=args.store, profile=profile)
+
+
+def add_profile_argument(parser: argparse.ArgumentParser) -> None:
+    """Add --profile {core,full} to an argparse parser (shared by stdio and HTTP)."""
+    parser.add_argument(
+        "--profile",
+        choices=("core", "full"),
+        default=None,
+        help=(
+            f"Tool profile: core ({len(CORE_TOOLS)} retrieval tools, the default) or full "
+            f"(all {len(TOOLS)} tools). Overrides env {PROFILE_ENV}."
+        ),
+    )
 
 
 if __name__ == "__main__":

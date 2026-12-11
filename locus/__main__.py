@@ -169,6 +169,9 @@ def main() -> None:
     # ----------------------------------------------------------------
     p_mcp = sub.add_parser("mcp", help="Start the MCP stdio server")
     p_mcp.add_argument("--store", default=None, dest="mcp_store")
+    _profile_help = ("Tool profile: core (retrieval tools, the default) or full (every tool). "
+                     "Overrides env LOCUS_MCP_PROFILE.")
+    p_mcp.add_argument("--profile", choices=("core", "full"), default=None, help=_profile_help)
 
     p_serve = sub.add_parser("serve", help="Start the HTTP JSON-RPC server")
     p_serve.add_argument("--host",  default=os.environ.get("LOCUS_HTTP_HOST", "127.0.0.1"),
@@ -182,6 +185,7 @@ def main() -> None:
                          help="Read the bearer token from a file, e.g. a Docker secret "
                               "(env LOCUS_HTTP_TOKEN_FILE)")
     p_serve.add_argument("--cors-origin", default=None, help="Allowed browser origin (CORS off by default)")
+    p_serve.add_argument("--profile", choices=("core", "full"), default=None, help=_profile_help)
 
     # ----------------------------------------------------------------
     # Watch
@@ -325,7 +329,13 @@ def main() -> None:
     # ----------------------------------------------------------------
     if args.cmd == "mcp":
         from .mcp.server import main as mcp_main
-        mcp_main(store_path=args.mcp_store or args.store)
+        from .mcp.tools import resolve_profile
+        try:
+            profile = resolve_profile(args.profile)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            sys.exit(2)
+        mcp_main(store_path=args.mcp_store or args.store, profile=profile)
         return
 
     if args.cmd == "serve":
@@ -341,6 +351,7 @@ def main() -> None:
                 port=args.port,
                 token=token,
                 cors_origin=args.cors_origin,
+                profile=args.profile,
             )
         except ValueError as e:
             print(f"error: {e}", file=sys.stderr)
