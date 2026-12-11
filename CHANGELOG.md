@@ -7,13 +7,26 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [1.4.0] - 2026-12-11
+
+Feature release. The Python API of 1.3.1 keeps working, and a corpus of only `.md` files gives the same chunks and results as before. Two defaults changed and are listed first.
+
+### Upgrade notes
+
+- **Core is now the default MCP tool profile; add `--profile full` for everything.** After upgrading, `locus mcp`, `python -m locus.mcp.server` and `locus serve` list 8 retrieval tools instead of every tool: `locus_index`, `locus_retrieve`, `locus_retrieve_read`, `locus_explain`, `locus_status`, `locus_inspect`, `locus_related_docs` and `locus_forget`. To get every tool back, add `--profile full` to the server command (for example `locus mcp --store /path/to/.locus --profile full`) or set `LOCUS_MCP_PROFILE=full`. The same default applies to the Docker image, whose command is `locus serve`, and to installs through the MCP Registry.
+- **Indexing covers more than Markdown by default.** `index`, `sync`, `diff` and `watch` without a pattern now also pick up `.txt`, `.rst`, `.adoc`, `.html` / `.htm` and common code and config files, so the next index or sync of a folder that holds such files adds them to the store. To keep the Markdown-only default, pass `--pattern '**/*.md'` or set `LOCUS_INDEX_EXTENSIONS=md`. An explicit pattern applies exactly as before.
+
+This release also brings the published package in line with the README's tool count: with `--profile full` the server lists 48 tools. 1.3.1 on PyPI lists 47, because `locus_retrieve_read` was added after it.
+
 ### Added
 
 - Opt-in dense re-rank without PyTorch. `pip install "locus-rag[dense-lite]"` installs fastembed (ONNX Runtime), and `locus.dense_lite.LiteDenseReranker` is `DenseReranker` with the same `all-MiniLM-L6-v2` model run through it. It is off by default, and the core never imports it. Its cache key names the backend, so cached results from `DenseReranker` are not reused. On LongMemEval-S (470 questions) its top-10 lists matched `DenseReranker()` on 470 of 470; it installs 29 packages and 188 MB, against 67 packages and 5,586 MB for `[dense]` with default PyPI resolution (measured 2026-12-11). model2vec was evaluated too and not shipped; see `benchmarks/published/2026-12-11-dense-lite/`.
 - Opt-in contextual BM25. `LocusEngine(contextual=True)` or `locus index --contextual` prepends an extractive context line (document title, heading path, ISO date) to the text that is indexed. Returned chunk text is unchanged. An optional `context_hook` (or `locus index --context-llm`) may append one sentence; it is never called unless you pass it.
 - Opt-in heading-tree retrieval. `LocusEngine(toc=True)` or `locus index --toc` stores a table-of-contents index. `retrieve(..., toc=True)` or `locus retrieve --toc` runs BM25 inside the sections whose headings the query distinguishes, and falls back to flat BM25 otherwise. No learned scorer.
 - `retrieve_read` and the MCP tool `locus_retrieve_read`: a bounded retrieve-then-read loop over `retrieve`. With no model it follows identifier-like tokens (`AB-41`) and fuses steps with RRF. Pass `llm=` (MCP: `llm: true` with an API key) to refine with a caller-provided model. `max_steps` is clamped to 8.
-- `locus --version` and `locus-rag --version` print the installed version (for example `locus 1.3.1`) and exit 0. The flag works with or without `--store` and before any subcommand.
+- `locus --version` and `locus-rag --version` print the installed version (for example `locus 1.4.0`) and exit 0. The flag works with or without `--store` and before any subcommand.
 - First-run hints. When `locus index` or `locus sync` matches 0 files in a directory, the JSON on stdout is unchanged and a `hint:` line on stderr says why and which `--pattern` to try (for example `--pattern '**/*.txt'` for a folder of `.txt` files). The MCP tools `locus_index` and `locus_sync` add an optional `hint` key in the same case.
 - Empty-store hints. `locus retrieve` on a store with no documents prints `No results. The store is empty; run: locus index <folder>` (with `--raw`, the hint goes to stderr and stdout stays `[]`). On a non-empty store with no match it prints `No results. Try fewer or different words.` The MCP tools `locus_retrieve` and `locus_retrieve_read` add `hint: "store is empty, call locus_index first"` only when the store has 0 documents.
 - MCP tool profiles. `locus mcp`, `python -m locus.mcp.server` and `locus serve` accept `--profile {core,full}`, and the env var `LOCUS_MCP_PROFILE` sets the same thing (the flag wins). `core` serves 8 core tools: `locus_index`, `locus_retrieve`, `locus_retrieve_read`, `locus_explain`, `locus_status`, `locus_inspect`, `locus_related_docs`, `locus_forget`. `full` serves every tool. Calling a tool hidden by the active profile returns a tool error (`isError: true`) that names `--profile full`. An unknown profile exits with status 2.
@@ -25,7 +38,7 @@ The contextual, heading-tree and retrieve-then-read features are opt-in and leav
 
 ### Changed
 
-- **Upgrade note: the MCP server now starts with the `core` tool profile.** After upgrading, `locus mcp`, `python -m locus.mcp.server` and `locus serve` list 8 retrieval tools instead of every tool. To get all tools back, add `--profile full` to the server command (for example `locus mcp --store /path/to/.locus --profile full`) or set `LOCUS_MCP_PROFILE=full`. Python code that calls `locus.mcp.server._call_tool` directly is not gated. `server.json` is unchanged.
+- The MCP server starts with the `core` tool profile: 8 retrieval tools instead of every tool. See the upgrade notes above. Python code that calls `locus.mcp.server._call_tool` directly is not gated. `server.json` launches the same command as before (`locus-rag mcp --store .locus`).
 - Default indexing file set. `index`, `sync`, `diff` and `watch` without a pattern now include the file types above, not only `**/*.md`. A corpus of only `.md` files gives the same chunks, chunk ids and results as before; files with an upper-case `.MD` extension are now included. To keep the Markdown-only default, pass `--pattern '**/*.md'` or set `LOCUS_INDEX_EXTENSIONS=md`. An explicit pattern applies exactly as before. `ingest-ompa` and `ingest-github` stay Markdown-only. A `.txt` file indexed through an explicit pattern is now chunked by word windows instead of by `#` lines.
 - The zero-files hint from `locus index` / `locus_index` now names the default file types when no pattern was given, and says when matching files were skipped as binary.
 - Score display: a positive score that would round to `0.0000` (for example a one-document corpus, where BM25 IDF collapses) now shows two significant digits (`score=0.000001`) in the CLI, `--raw`, MCP results and context packs. Display only: scoring and ranking are unchanged.

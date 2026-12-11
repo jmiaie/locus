@@ -13,7 +13,7 @@ Zero runtime dependencies: no LLM, no GPU, no vector database.
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-blueviolet?logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus)
 [![Python versions](https://img.shields.io/pypi/pyversions/locus-rag)](https://pypi.org/project/locus-rag/)
 [![CI](https://github.com/jmiaie/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/jmiaie/locus/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.3.1-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.0-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](https://github.com/jmiaie/locus/blob/main/pyproject.toml)
 [![48 MCP Tools](https://img.shields.io/badge/MCP%20tools-48-blueviolet)](https://github.com/jmiaie/locus/blob/main/docs/tools.md)
 
