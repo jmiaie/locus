@@ -32,7 +32,7 @@ class AsyncLocusEngine:
     # Async versions of the most-used engine methods
     # ------------------------------------------------------------------
 
-    async def index(self, path: str, pattern: str = "**/*.md") -> dict:
+    async def index(self, path: str, pattern: str | None = None) -> dict:
         return await self._run(self._engine.index, path, pattern=pattern)
 
     async def retrieve(self, query: str, limit: int = 5, **kwargs):
@@ -50,7 +50,7 @@ class AsyncLocusEngine:
     async def forget(self, doc_path: str) -> dict:
         return await self._run(self._engine.forget, doc_path)
 
-    async def sync(self, path: str, pattern: str = "**/*.md") -> dict:
+    async def sync(self, path: str, pattern: str | None = None) -> dict:
         return await self._run(self._engine.sync, path, pattern=pattern)
 
     async def status(self) -> dict:

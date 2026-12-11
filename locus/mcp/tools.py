@@ -2,6 +2,12 @@
 Locus MCP tool definitions. The count is checked against README.md and docs/tools.md.
 """
 
+_PATTERN_DESC = (
+    "Glob of files to index, e.g. **/*.md. Omit for the default file set: Markdown, "
+    ".txt, .rst, .adoc, .html/.htm and common code and config files "
+    "(env LOCUS_INDEX_EXTENSIONS overrides it). Binary files are skipped."
+)
+
 TOOLS: dict[str, dict] = {
     # ------------------------------------------------------------------
     # Core RAG
@@ -17,7 +23,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
-                "pattern": {"type": "string", "default": "**/*.md"},
+                "pattern": {"type": "string", "description": _PATTERN_DESC},
                 "contextual": {
                     "type": "boolean",
                     "description": (
@@ -309,7 +315,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "path": {"type": "string"},
-                "pattern": {"type": "string", "default": "**/*.md"},
+                "pattern": {"type": "string", "description": _PATTERN_DESC},
                 "store_path": {"type": "string", "default": ".locus"},
             },
             "required": ["path"],
@@ -713,7 +719,7 @@ TOOLS: dict[str, dict] = {
             "type": "object",
             "properties": {
                 "path":       {"type": "string"},
-                "pattern":    {"type": "string", "default": "**/*.md"},
+                "pattern":    {"type": "string", "description": _PATTERN_DESC},
                 "store_path": {"type": "string", "default": ".locus"},
             },
             "required": ["path"],

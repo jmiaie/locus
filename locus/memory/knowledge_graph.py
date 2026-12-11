@@ -21,6 +21,16 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _kg_text(path: Path) -> str:
+    """Text to extract triples from: the same extracted text the chunker sees.
+
+    Markdown comes back exactly as before.  HTML loses script and style text,
+    and code / config files return "" (no prose or tag triples)."""
+    from .formats import load_text
+    doc = load_text(path)
+    return doc.text if doc.prose else ""
+
+
 @dataclass
 class Triple:
     subject: str
@@ -282,7 +292,7 @@ class TemporalKG:
             for i, path in enumerate(paths, 1):
                 path = Path(path)
                 try:
-                    text = path.read_text(encoding="utf-8", errors="replace")
+                    text = _kg_text(path)
                 except Exception:
                     continue
                 source = (
@@ -317,7 +327,7 @@ class TemporalKG:
         extract_prose: bool = True,
     ) -> int:
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = _kg_text(path)
         except Exception:
             return 0
         source = (

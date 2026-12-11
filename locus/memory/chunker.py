@@ -210,8 +210,9 @@ class Chunker:
     def chunk_file_with_sections(
         self, path: Path, base_path: Path = None
     ) -> tuple[list[Chunk], list[Section]]:
+        from .formats import load_text
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            doc = load_text(path)
         except Exception as e:
             logger.warning("Could not read %s: %s", path, e)
             return [], []
@@ -220,16 +221,21 @@ class Chunker:
             if base_path
             else str(path).replace("\\", "/")
         )
-        return self.chunk_text_with_sections(text, source=doc_id)
+        return self.chunk_text_with_sections(doc.text, source=doc_id, markdown=doc.markdown)
 
     def chunk_text(self, text: str, source: str = "") -> list[Chunk]:
         return self.chunk_text_with_sections(text, source)[0]
 
     def chunk_text_with_sections(
-        self, text: str, source: str = ""
+        self, text: str, source: str = "", markdown: bool = True,
     ) -> tuple[list[Chunk], list[Section]]:
-        meta, body = _extract_frontmatter(text)
-        has_headings = bool(re.search(r"^#{1,6}\s+.", body, re.MULTILINE))
+        """Chunk *text*.  ``markdown=False`` (plain text, code) skips frontmatter
+        and ``#`` headings and uses word windows only."""
+        if markdown:
+            meta, body = _extract_frontmatter(text)
+            has_headings = bool(re.search(r"^#{1,6}\s+.", body, re.MULTILINE))
+        else:
+            meta, body, has_headings = {}, text, False
         sections: list[Section] = []
         chunks: list[Chunk] = []
         if self.section_aware and has_headings:

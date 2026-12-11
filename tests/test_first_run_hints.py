@@ -26,7 +26,7 @@ def _notes(folder: Path, docs: dict) -> Path:
 
 def test_cli_index_txt_only_folder_keeps_json_and_hints_on_stderr(tmp_path):
     src = _notes(tmp_path / "txt", {"a.txt": "hello world"})
-    out = _cli("--store", str(tmp_path / "s"), "index", str(src))
+    out = _cli("--store", str(tmp_path / "s"), "index", str(src), "--pattern", "**/*.md")
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"files": 0, "chunks": 0, "triples": 0}
     assert "--pattern '**/*.txt'" in out.stderr
@@ -46,7 +46,7 @@ def test_cli_index_markdown_folder_has_no_hint(tmp_path):
 
 def test_cli_sync_hint(tmp_path):
     src = _notes(tmp_path / "rst", {"a.rst": "Title\n=====\n\ntext"})
-    out = _cli("--store", str(tmp_path / "s"), "sync", str(src))
+    out = _cli("--store", str(tmp_path / "s"), "sync", str(src), "--pattern", "**/*.md")
     assert out.returncode == 0, out.stderr
     assert "--pattern '**/*.rst'" in out.stderr
 
@@ -58,7 +58,10 @@ def test_zero_match_hint_variants(tmp_path):
     assert "does not exist" in zero_match_hint(tmp_path / "missing", "**/*.md")
     bins = _notes(tmp_path / "bins", {"a.pdf": "x", "b.png": "y"})
     msg = zero_match_hint(bins, "**/*.md")
-    assert ".pdf" in msg and "none of them" in msg
+    assert ".pdf" in msg and "none of a supported text type" in msg
+    msg = zero_match_hint(bins, None)
+    assert msg.startswith(f"0 files matched the default file types in {bins}.")
+    assert ".pdf" in msg
     mixed = _notes(tmp_path / "mixed", {"a.txt": "x", "b.txt": "y", "c.py": "z"})
     msg = zero_match_hint(mixed, "**/*.md")
     assert "2 .txt files" in msg and "1 .py file" in msg and "'**/*.txt'" in msg
@@ -71,7 +74,7 @@ def test_zero_match_hint_variants(tmp_path):
 def test_mcp_index_hint_only_when_zero_matched(tmp_path):
     eng = LocusEngine(store_path=tmp_path / "s")
     txt = _notes(tmp_path / "txt", {"a.txt": "hello"})
-    out = _call_tool("locus_index", {"path": str(txt)}, engine=eng)
+    out = _call_tool("locus_index", {"path": str(txt), "pattern": "**/*.md"}, engine=eng)
     assert {"files", "chunks", "triples"} <= out.keys()
     assert 'pattern "**/*.txt"' in out["hint"]
     md = _notes(tmp_path / "md", {"a.md": "# A\n\nhello"})
@@ -84,7 +87,7 @@ def test_mcp_index_hint_only_when_zero_matched(tmp_path):
 def test_mcp_sync_hint(tmp_path):
     eng = LocusEngine(store_path=tmp_path / "s")
     txt = _notes(tmp_path / "txt", {"a.txt": "hello"})
-    out = _call_tool("locus_sync", {"path": str(txt)}, engine=eng)
+    out = _call_tool("locus_sync", {"path": str(txt), "pattern": "**/*.md"}, engine=eng)
     assert "hint" in out
 
 

@@ -17,7 +17,7 @@ That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus
 
 | Tool | Description |
 |:---|:---|
-| `locus_index` | Index a file or directory; skips unchanged files. Opt-in `contextual` (extractive BM25 prefix; `context_llm` appends one LLM sentence) and `toc` (heading tree) |
+| `locus_index` | Index a file or directory; skips unchanged files. Without `pattern`, indexes Markdown, `.txt`, `.rst`, `.adoc`, `.html`/`.htm` and common code and config files (env `LOCUS_INDEX_EXTENSIONS` overrides; `pattern: "**/*.md"` for Markdown only); binary files are skipped. Opt-in `contextual` (extractive BM25 prefix; `context_llm` appends one LLM sentence) and `toc` (heading tree) |
 | `locus_retrieve` | BM25 retrieval (FTS5) with optional hybrid re-rank — returns chunks with provenance tags. Opt-in `toc` constrains BM25 to heading-tree sections |
 | `locus_retrieve_read` | Bounded retrieve-then-read loop over `locus_retrieve` (heuristic, or an optional caller-configured LLM). Fuses steps with RRF |
 | `locus_explain` | Explain *why* a chunk was retrieved for a query |
@@ -35,7 +35,7 @@ That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus
 | `locus_wrap_up` | Session close: tick bulletin decay, return summary |
 | `locus_status` | Full store status: corpus, KG, bulletin, budget, resolver |
 | `locus_forget` | Remove a document from the corpus |
-| `locus_sync` | Full reindex: wipe and rebuild from directory |
+| `locus_sync` | Full reindex: wipe and rebuild from directory (same default file set as `locus_index`) |
 | `locus_doctor` | Health diagnostics — PASS / WARN / FAIL per check |
 | `locus_export_kg` | Export KG to GraphML / JSONL / DOT |
 | `locus_ingest_ompa` | Import an OMPA vault (markdown + KG triples) |
@@ -59,7 +59,7 @@ That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus
 | `locus_restore` | Restore a store from a snapshot (MCP: relative target inside the working dir) |
 | `locus_snapshot_info` | List a snapshot's files and sizes |
 | `locus_related_docs` | Similar documents by TF-IDF cosine (no embeddings) |
-| `locus_diff` | Preview new / changed / deleted files before re-indexing |
+| `locus_diff` | Preview new / changed / deleted files before re-indexing (same default file set as `locus_index`) |
 | `locus_annotate` | Attach a label and note to a chunk |
 | `locus_get_annotations` | Labels and notes on a chunk |
 | `locus_chunks_with_label` | Chunk IDs carrying a label |

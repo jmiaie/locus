@@ -147,9 +147,20 @@ def _symlink_mode(value=None):
     return value
 
 
-def iter_index_files(root: Path, pattern: str = "**/*.md", follow_symlinks=None) -> list[Path]:
+def iter_index_files(
+    root: Path, pattern: str | None = None, follow_symlinks=None, skipped_binary: list | None = None,
+) -> list[Path]:
     """
     Files under *root* matching *pattern* that should be indexed, sorted.
+
+    With no *pattern* the default file set is used: every file whose
+    extension (case-insensitive) is in :func:`locus.memory.formats.default_extensions`
+    (Markdown, text, RST, AsciiDoc, HTML, common code and config; env
+    ``LOCUS_INDEX_EXTENSIONS`` overrides it).  An explicit *pattern* applies
+    as is, exactly as before.
+
+    Binary files (a NUL byte in the first block) are left out; pass a list as
+    *skipped_binary* to collect them.
 
     Tool directories (``.locus``, ``.git``, ...) are skipped.  Symlinks (the
     file itself or any directory between *root* and it) are handled by
@@ -159,11 +170,15 @@ def iter_index_files(root: Path, pattern: str = "**/*.md", follow_symlinks=None)
     * ``"inside"`` — follow only links that resolve inside *root*.
     * ``True`` — follow every link (the behaviour before 1.2).
     """
+    from .formats import default_extensions, is_binary
     root = Path(root)
     mode = _symlink_mode(follow_symlinks)
     real_root = root.resolve()
+    exts = default_extensions() if pattern is None else None
     out = []
-    for f in root.glob(pattern):
+    for f in root.glob("**/*" if pattern is None else pattern):
+        if exts is not None and f.suffix.lower() not in exts:
+            continue
         if any(ex in f.parts for ex in _EXCLUDE):
             continue
         if mode is not True:
@@ -184,6 +199,11 @@ def iter_index_files(root: Path, pattern: str = "**/*.md", follow_symlinks=None)
                     logger.debug("Skipping symlink %s: resolves outside %s", f, root)
                     continue
         if f.is_file():
+            if is_binary(f):
+                logger.debug("Skipping binary file %s", f)
+                if skipped_binary is not None:
+                    skipped_binary.append(f)
+                continue
             out.append(f)
     return sorted(out)
 
@@ -301,6 +321,8 @@ class Corpus:
         self.store_path = Path(store_path)
         #: Symlink policy for directory indexing (see :func:`iter_index_files`).
         self.follow_symlinks = _symlink_mode(follow_symlinks)
+        #: Binary files left out by the last :meth:`iter_files` walk.
+        self.last_skipped_binary = 0
         self.store_path.mkdir(parents=True, exist_ok=True)
         self.db_path = str(self.store_path / "corpus.sqlite3")
         self._reuse = threading.local()
@@ -664,17 +686,24 @@ class Corpus:
         )
         return len(unique)
 
-    def iter_files(self, path: Path, pattern: str = "**/*.md", follow_symlinks=None) -> list[Path]:
-        """Files under *path* matching *pattern* (see :func:`iter_index_files`)."""
-        return iter_index_files(Path(path), pattern,
-                                self.follow_symlinks if follow_symlinks is None else follow_symlinks)
+    def iter_files(self, path: Path, pattern: str | None = None, follow_symlinks=None) -> list[Path]:
+        """Files under *path* matching *pattern*, or the default file set (see :func:`iter_index_files`).
 
-    def add_directory(self, path: Path, pattern: str = "**/*.md") -> int:
+        Sets :attr:`last_skipped_binary` to the number of binary files left out.
+        """
+        skipped: list[Path] = []
+        files = iter_index_files(Path(path), pattern,
+                                 self.follow_symlinks if follow_symlinks is None else follow_symlinks,
+                                 skipped_binary=skipped)
+        self.last_skipped_binary = len(skipped)
+        return files
+
+    def add_directory(self, path: Path, pattern: str | None = None) -> int:
         total, _ = self.add_directory_changed(path, pattern=pattern)
         return total
 
     def add_directory_changed(
-        self, path: Path, pattern: str = "**/*.md", batch_size: int = 500,
+        self, path: Path, pattern: str | None = None, batch_size: int = 500,
     ) -> tuple[int, list[Path]]:
         """Index a directory; return (chunks added, files that changed)."""
         path = Path(path)

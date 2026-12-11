@@ -55,7 +55,8 @@ def main() -> None:
     # ----------------------------------------------------------------
     p_index = sub.add_parser("index", help="Index a file or directory")
     p_index.add_argument("path")
-    p_index.add_argument("--pattern", default="**/*.md")
+    p_index.add_argument("--pattern", default=None, metavar="GLOB",
+                         help="Glob of files to include (default: Markdown, .txt, .rst, .adoc, .html/.htm and common code and config files; env LOCUS_INDEX_EXTENSIONS=md for Markdown only)")
     p_index.add_argument("--follow-symlinks", choices=["no", "inside", "all"], default=None,
                          help="Symlinks under the directory: skip (default), follow only those resolving "
                               "inside it, or follow all (also LOCUS_FOLLOW_SYMLINKS)")
@@ -157,7 +158,8 @@ def main() -> None:
 
     p_sync = sub.add_parser("sync", help="Full reindex from a directory")
     p_sync.add_argument("path")
-    p_sync.add_argument("--pattern", default="**/*.md")
+    p_sync.add_argument("--pattern", default=None, metavar="GLOB",
+                        help="Glob of files to include (default: Markdown, .txt, .rst, .adoc, .html/.htm and common code and config files; env LOCUS_INDEX_EXTENSIONS=md for Markdown only)")
 
     # ----------------------------------------------------------------
     # MCP servers
@@ -184,7 +186,8 @@ def main() -> None:
     p_watch = sub.add_parser("watch", help="Watch a directory and auto-reindex changes")
     p_watch.add_argument("path")
     p_watch.add_argument("--interval", type=float, default=5.0, help="Poll interval seconds")
-    p_watch.add_argument("--pattern",  default="**/*.md")
+    p_watch.add_argument("--pattern", default=None, metavar="GLOB",
+                         help="Glob of files to include (default: Markdown, .txt, .rst, .adoc, .html/.htm and common code and config files; env LOCUS_INDEX_EXTENSIONS=md for Markdown only)")
 
     # ----------------------------------------------------------------
     # OMPA bridge
@@ -232,7 +235,8 @@ def main() -> None:
 
     p_diff = sub.add_parser("diff", help="Preview index changes vs filesystem")
     p_diff.add_argument("path")
-    p_diff.add_argument("--pattern", default="**/*.md")
+    p_diff.add_argument("--pattern", default=None, metavar="GLOB",
+                        help="Glob of files to include (default: Markdown, .txt, .rst, .adoc, .html/.htm and common code and config files; env LOCUS_INDEX_EXTENSIONS=md for Markdown only)")
 
     # ----------------------------------------------------------------
     # Annotations & feedback
