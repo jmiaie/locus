@@ -6,7 +6,7 @@ Measured 2026-12-11 with `locus-rag` 1.4.0 from PyPI. The test script, every tra
 
 ## Short version
 
-- **Start the server from the folder that holds your `.locus` store, with `--store .locus`.** On 1.4.0 the tool list advertises `.locus` as a path default. Every model tested here, including the 7B one, sent that path back on most calls, and the `mcpo` bridge always does. With the README's command those calls read an empty store. Details in [Known issue](#known-issue-in-140-the-store_path-default).
+- **Start the server from the folder that holds your `.locus` store, with `--store .locus`.** On 1.4.0 the tool list advertises `.locus` as a path default. Every model tested here, including the 7B one, sent that path back on most calls, and the `mcpo` bridge always does. With the README's command those calls read an empty store. A fix is on `main` for the next release. Details in [Known issue](#known-issue-in-140-the-store_path-default).
 - **Model size.** With that setup, the one 7B model tried (Qwen2.5 7B) passed 7 of 8 tasks. That is 8 runs with one seed, so treat it as a hint. The two 3B models passed 15 of 24 each. Qwen2.5 1.5B passed 7 of 24 and is too small for these tools.
 - **Context.** A first request with the 8 core tools is about 2,200 prompt tokens with Qwen2.5 and about 2,650 with Llama 3.2. Use a context length of 8,192 or more.
 - **How you ask matters with small models.** Say "search my notes for ...". Ask for a search and its explanation in two messages. If OMPA is loaded too, name Locus in the request.
@@ -29,7 +29,7 @@ To check a setup, ask for the number of indexed documents. An answer of 0 means 
 
 The workaround does not help when a model invents some other path. `"."` was seen a few times; it makes the server treat the working directory itself as a store, which reads as empty and leaves a few `.sqlite3` files and a `corpus` folder there.
 
-This page describes 1.4.0 as released. The benchmark folder also holds a run against an unreleased patch that leaves `store_path` out of the core tool list: with the README's command, Qwen2.5 3B passed 19 of 24 and sent no path argument in any run, against 7 of 24 on 1.4.0.
+This page describes 1.4.0 as released. **Fixed on `main`, not yet in a release:** the core tool list no longer lists `store_path`, no tool advertises `".locus"` as its default, and an empty `store_path` is read as not set. The argument is still accepted, and `--profile full` still lists it. With that tool list and the README's command, Qwen2.5 3B passed 19 of 24 and sent no path argument in any run, against 7 of 24 on 1.4.0, and `mcpo` 0.0.22 started from another folder read the real store. Only that one model was run with that tool list, on an earlier build of the fix. Once a release includes it, the workaround is not needed, and it does no harm to keep.
 
 ## Setup
 

@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Fixed
+- MCP: the core tool list no longer lists `store_path`, and no tool advertises `".locus"` as its default any more. Small local models copied that default into their calls, and clients that fill in schema defaults (`mcpo`) always sent it. The server then used `./.locus` in its own working directory, created empty when missing, instead of the store given with `--store`, so a search answered "store is empty". The argument is still accepted on every tool that had it, `--profile full` still lists it (without a default), and an empty `store_path` is now read as not set. `locus_restore` keeps its `.locus-restored` default, which names a destination. Found by the local models test in `benchmarks/published/2026-12-11-local-models/`; with the README's command, Qwen2.5 3B went from 7 of 24 tasks to 19 of 24 (measured on an earlier build of this fix with the same core tool list).
 - A leading `~` in the store path and in the path given to `index`, `sync` and `diff` is now expanded to the home directory by Locus itself. Before, a shell that passes `~` through unchanged (Windows cmd, older PowerShell) made `locus --store ~/.locus index ~/notes` create a folder literally named `~` in the working directory. A store that was created that way stays where it is: pass its real path (for example `--store ./~/.locus`) or move the folder.
 
 ### Changed
