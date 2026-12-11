@@ -1,0 +1,50 @@
+# Publishing the Locus browser demo
+
+This folder is a complete Hugging Face Space: `README.md` (the Space card and its settings), `app.py` and `requirements.txt`. Nothing in the repository publishes it. Publishing is a manual step.
+
+## What it needs
+
+- A Hugging Face account. The free CPU tier (`cpu-basic`) is enough: the app holds one small read-only index in memory and calls no model.
+- No secrets, no tokens, no storage.
+
+## Steps
+
+1. Create a Space named for example `locus-demo`, SDK Gradio, hardware CPU basic. Create it private first if you want to look before others can.
+2. Upload the three files `README.md`, `app.py` and `requirements.txt` from this folder to the root of the Space. `DEPLOY.md` is not needed there.
+3. Wait for the build. The Space installs Locus from the line in `requirements.txt`.
+4. Open the Space, click each of the four example buttons and compare with `docs/demo.md`.
+5. When it looks right, switch the Space to public and add its link to the README.
+
+## Run it locally
+
+```bash
+cd space
+pip install "gradio==6.33.0" -r requirements.txt   # or: pip install "gradio==6.33.0" -e ..  from a checkout
+python app.py                                      # http://127.0.0.1:7860
+pytest ../tests/test_space.py                      # the page's handlers, without a server
+```
+
+## Updating a published Space
+
+Upload the changed files to the Space again; it rebuilds by itself. To pick up new Locus code without changing a file, use "Factory rebuild" in the Space's settings. To go back, restore the earlier files from the Space's own history (a Space is a git repository).
+
+Keep a note here of where the Space lives and what it runs:
+
+- Published at: not published yet
+- Last deployed from commit: not deployed yet
+
+## Raising the Gradio version
+
+Change `sdk_version` in `README.md`, install that version locally, run `pytest tests/test_space.py`, click through the page, then upload.
+
+## Keeping it working
+
+- `requirements.txt` installs Locus from the `main` branch, because `locus.demo` is newer than release 1.4.0. A rebuild should therefore pick up whatever is on `main` at that moment (not tested), and the page cannot tell you which commit it runs. After the next release, pin it: `locus-rag==<version>`. `tests/test_demo.py` fails after the version changes until the pre-release wording is gone.
+- `sdk_version` in `README.md` pins Gradio (6.33.0, the version this was tested with). Raise it on purpose, not by accident.
+- `python_version` is set to 3.12 because Locus needs Python 3.11 or newer and Spaces default to 3.10.
+- The examples and their text come from `locus.demo.EXAMPLES`, which `tests/test_demo.py` checks. `tests/test_space.py` checks this page's handlers when Gradio is installed and is skipped otherwise.
+- A free Space sleeps after a period without visitors and takes a short while to wake. That is expected.
+
+## What was and was not tested
+
+Tested on a development machine on 2026-12-11 with Gradio 6.33.0: the page starts, every handler returns the expected results, and a search through the running server works. Not tested: the build on Hugging Face itself, and how the page looks in a browser.

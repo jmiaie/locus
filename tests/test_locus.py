@@ -3644,6 +3644,8 @@ _README_PAGES = (
     "docs/cli.md",
     "docs/benchmarks.md",
     "docs/deployment.md",
+    "docs/demo.md",
+    "examples/README.md",
 )
 
 

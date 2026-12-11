@@ -30,6 +30,18 @@ jobs:
       - name: Test
         run: pytest tests/ -v --tb=short
 
+  space:
+    name: Browser demo handlers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Gradio is only installed here; the package itself stays dependency-free.
+      - run: pip install -e . pytest "gradio==6.33.0"
+      - run: pytest tests/test_space.py tests/test_demo.py -v --tb=short
+
   lint-imports:
     name: Import check
     runs-on: ubuntu-24.04
