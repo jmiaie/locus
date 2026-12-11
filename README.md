@@ -79,7 +79,7 @@ claude mcp add locus -- locus mcp --store /path/to/.locus
 
 Same server: `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use the `--store` you configured; a call can still pass `store_path`.
 
-All 48 MCP tools and the four prompts: [docs/tools.md](docs/tools.md). CLI: [CLI reference](#cli-reference). A no-dependency walkthrough in a checkout of this repo: `pip install -e .` then `python examples/mcp_sales_demo.py` (`--keep` leaves the temp store).
+The server starts with the `core` profile: 8 core tools for search, read and explain. Add `--profile full` (or set `LOCUS_MCP_PROFILE=full`) for all 48 MCP tools. Profiles, annotations, the four prompts and every tool: [docs/tools.md](docs/tools.md). CLI: [CLI reference](#cli-reference). A no-dependency walkthrough in a checkout of this repo: `pip install -e .` then `python examples/mcp_sales_demo.py` (`--keep` leaves the temp store).
 
 ## Why Locus
 
@@ -262,7 +262,8 @@ engine.explain(chunk_id, query="authentication")
 This is structurally impossible with vector search. No cosine score has a "why."
 
 ### MCP Integration
-- **48 tools** spanning retrieval, KG operations, reasoning, bulletin management, cluster, evaluation, export, snapshots, annotations and relevance feedback
+- **48 tools** spanning retrieval, KG operations, reasoning, bulletin management, cluster, evaluation, export, snapshots, annotations and relevance feedback. The default `core` profile serves the retrieval subset; `--profile full` or `LOCUS_MCP_PROFILE=full` serves them all ([tool profiles](docs/tools.md#tool-profiles))
+- **Tool annotations**: every tool carries `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools
 - **MCP Resources** — all indexed documents browsable as `locus://doc/{path}`
 - **4 MCP Prompts** — live-context templates pre-filled with retrieved knowledge before sending to the model
 - **HTTP transport** — `locus serve` binds `127.0.0.1` by default; any other host requires `--token <secret>`. No CORS headers unless you pass `--cors-origin <origin>`
@@ -426,7 +427,7 @@ with yours.
 
 ## MCP Tools
 
-The full list of all 48 MCP tools, and the four prompts, is in [docs/tools.md](docs/tools.md).
+The full list of all 48 MCP tools, and the four prompts, is in [docs/tools.md](docs/tools.md). By default the server runs the `core` profile (retrieval tools only); start it with `--profile full` for every tool. See [tool profiles](docs/tools.md#tool-profiles).
 
 ---
 
