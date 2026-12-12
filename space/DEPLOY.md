@@ -30,8 +30,12 @@ Upload the changed files to the Space again; it rebuilds by itself. To pick up n
 
 Keep a note here of where the Space lives and what it runs:
 
-- Published at: not published yet
-- Last deployed from commit: not deployed yet
+- Published at: https://huggingface.co/spaces/jmiaie/locus-demo (public since 2026-12-12 UTC, free CPU basic hardware)
+- Last deployed: 2026-12-11 UTC, with `app.py` as in this folder and the package installed from `main` at `f4aeb56`
+
+## If the page comes up blank
+
+A Space sets `GRADIO_SSR_MODE=true`, which makes Gradio render the page on the server. With Gradio 6.33.0 the Space then showed "Running" with an empty page (only an unstyled footer). `app.py` therefore calls `app.launch(ssr_mode=False)`. Keep that argument unless you have seen the page work on a Space with server-side rendering on.
 
 ## Raising the Gradio version
 
@@ -47,4 +51,4 @@ Change `sdk_version` in `README.md`, install that version locally, run `pytest t
 
 ## What was and was not tested
 
-Tested on a development machine on 2026-12-11 with Gradio 6.33.0: the page starts, every handler returns the expected results, and a search through the running server works. Not tested: the build on Hugging Face itself, and how the page looks in a browser.
+Tested on a development machine on 2026-12-11 with Gradio 6.33.0: the page starts, every handler returns the expected results, and a search through the running server works. On the Space on 2026-12-11: the build ran, the page loaded in a desktop browser and example 3 returned the incident report and runbook RB-03. Not tested: the other three examples on the Space itself, and the look on a phone screen.
