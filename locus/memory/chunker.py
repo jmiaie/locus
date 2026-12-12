@@ -55,9 +55,27 @@ def _extract_links(text: str) -> list[str]:
     return [lnk.strip() for lnk in links if lnk.strip()]
 
 
+# Capitalised function words ("The", "This", "When" at the start of a
+# sentence) are not entities.  They were listed as entities of nearly every
+# chunk and took slots in the 20-entity cap (2026-12-11 smoke test: "The").
+# Same words as the "+english" analyzer's stop list in corpus.py; kept here
+# as a literal so this module stays import-free of corpus.
+_ENTITY_STOPWORDS = frozenset("""
+a an the and or but in on at to for of with by from is are was were be been
+being have has had do does did will would could should may might this that
+these those it its as not no so if then than more i me my myself we our ours
+ourselves you your yours yourself yourselves he him his himself she her hers
+herself they them their theirs themselves what which who whom am about against
+between into through during before after above below up down out off over
+under again further once here there when where why how all any both each few
+most other some such nor only own same too very can just now also onto upon via
+""".split())
+
+
 def _extract_entities(text: str) -> list[str]:
     entities = re.findall(r'"([^"]{3,40})"', text)
-    entities += [w for w in re.findall(r"\b[A-Z][a-z]{2,}\b", text)]
+    entities += [w for w in re.findall(r"\b[A-Z][a-z]{2,}\b", text)
+                 if w.lower() not in _ENTITY_STOPWORDS]
     return list(dict.fromkeys(entities))[:20]
 
 
@@ -242,10 +260,29 @@ class Chunker:
             # level -> section id of the nearest kept ancestor. An empty id is a
             # heading that produced no chunk (too short); children skip past it.
             ancestor: list[tuple[int, str]] = []
-            for heading, content, hpath, level in _split_sections_tree(body):
+            # Headings with no text of their own (typically a document title
+            # right above its first subheading), waiting to be joined to the
+            # next section.  On its own such a heading became a chunk that
+            # could never answer a question, yet it ranked first on its title
+            # words, ahead of the section that held the answer (2026-12-11
+            # smoke test; the demo's incident note did the same).  Joining
+            # keeps the title words, IDs such as "INC-07" included, searchable.
+            pending: list[str] = []
+            tree = _split_sections_tree(body)
+            for i, (heading, content, hpath, level) in enumerate(tree):
                 if not content.strip() and not heading:
                     continue
+                if (heading and not content.strip() and not self.heading_context
+                        and i + 1 < len(tree)):
+                    pending.append(heading)
+                    while ancestor and ancestor[-1][0] >= level:
+                        ancestor.pop()
+                    ancestor.append((level, ""))
+                    continue
                 full = f"{heading}\n\n{content}".strip() if heading else content.strip()
+                if pending:
+                    full = "\n\n".join([*pending, full])
+                    pending = []
                 sec = self._section(source, len(sections), heading, full)
                 sec.level = level
                 sec.path = " > ".join(p for p in hpath if p)

@@ -214,15 +214,33 @@ def test_sweep_removes_idle_sandboxes_and_nothing_else(app, tmp_path):
     assert not path.exists()
 
 
-def test_a_document_locus_cannot_index_is_refused_and_leaves_the_sandbox_working(app):
-    # Found while building the upload: Locus's Porter stemmer recurses once per letter on a run of
-    # "y", so a single token of about 1,000 y's raises RecursionError while indexing.
+def test_a_document_locus_cannot_index_is_refused_and_leaves_the_sandbox_working(app, monkeypatch):
+    # The file that first showed this path (a token of about 1,000 y's, which made the Porter
+    # stemmer raise RecursionError) indexes since the stemmer fix, so an indexing failure is
+    # forced here to keep the refusal path covered.
     s = json.loads(app.start_sandbox())["sandbox_id"]
     app.add_document(s, "good.md", "The tangerine launch is on March 3.")
+    from locus.core import LocusEngine
+    real_sync = LocusEngine.sync
+
+    def failing_sync(self, path, pattern=None):
+        if any(p.name == "odd.md" for p in Path(path).iterdir()):
+            raise RuntimeError("boom")
+        return real_sync(self, path, pattern=pattern)
+
+    monkeypatch.setattr(LocusEngine, "sync", failing_sync)
     with pytest.raises(app.gr.Error, match="could not index"):
-        app.add_document(s, "odd.md", "y" * 2000)
+        app.add_document(s, "odd.md", "anything")
+    monkeypatch.setattr(LocusEngine, "sync", real_sync)
     docs = [d["name"] for d in json.loads(app.list_sandbox_documents(s))["documents"]]
     assert docs == ["good.md"]
+    assert json.loads(app.search_sandbox(s, "tangerine"))["results"]
+    app.delete_sandbox(s)
+
+
+def test_a_long_run_of_y_indexes(app):
+    s = json.loads(app.start_sandbox())["sandbox_id"]
+    app.add_document(s, "odd.md", "y" * 2000 + " tangerine")
     assert json.loads(app.search_sandbox(s, "tangerine"))["results"]
     app.delete_sandbox(s)
 

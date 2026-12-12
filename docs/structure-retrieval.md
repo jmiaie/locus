@@ -51,11 +51,13 @@ Eight product manuals. Each product name appears only in an ancestor heading (`#
 
 | Config | R@1 | R@5 | MRR | ms/query |
 |---|---|---|---|---|
-| default | 0.0 | 0.0 | 0.0 | 0.35 |
-| `contextual=True` | 1.0 | 1.0 | 1.0 | 0.34 |
-| `retrieve(..., toc=True)` | 1.0 | 1.0 | 1.0 | 1.20 |
+| default | 1.0 | 1.0 | 1.0 | 0.36 |
+| `contextual=True` | 1.0 | 1.0 | 1.0 | 0.48 |
+| `retrieve(..., toc=True)` | 1.0 | 1.0 | 1.0 | 1.28 |
 
 Flat `retrieve()` on the store that had the heading tree indexed matched the default ranking on all 8 queries. n=8, one synthetic generator, no confidence interval.
+
+The default row was 0.0 on all three measures until 2026-12-12. In this set `# Catalog` and `## Linux` have no text of their own, and since then a heading with no text is joined to the section under it instead of becoming a chunk of its own, so the product name is in the Installation chunk (see the changelog). A manual whose product heading has an intro paragraph still needs `contextual=True` or `toc=True` for this kind of question.
 
 ## Identifier hop
 
