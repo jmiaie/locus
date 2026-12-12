@@ -49,6 +49,17 @@ Rows with 48 runs used six seeds, rows with 24 runs three, and the 7B row one. D
 - **Llama 3.2 3B still did a little better on 1.4.0 with the folder workaround** (30 of 48 against 26). Test builds that list `store_path` again got 25 to 29 of 48, so none is in a release; the details are in the benchmark folder.
 - **A llama.cpp error with Llama 3.2 3B.** On the index task, `llama-server` sometimes rejected the request with "Unexpected empty grammar stack" (HTTP 500) before any tool ran: 2 of 6 runs with the fix, never with the 1.4.0 tool list (120 runs). The cause was not found. If you see it, send the request again.
 
+### Why there is no switch for the old tool list
+
+Decided 2026-12-12 by the maintainer, after the measurements above. The question was whether to keep the 1.4.0 tool list, with `store_path` and its `".locus"` default, for the cases where it did better.
+
+- With the README's command (no folder setup), the fixed tool list did as well as or better than 1.4.0 for every model tried.
+- 1.4.0 did better in one case on Locus, and only with the folder workaround: Llama 3.2 3B got 30 of 48 runs that way against 21 of 48 on 1.4.1. (On OMPA the same was true for Qwen2.5 3B, 43 against 38.)
+- The plainer `locus_status` description brought Llama 3.2 3B to 26 of 48, most of that gap, without listing the path again.
+- A switch that restores the 1.4.0 list got 29 of 48 in a test build, but only with the folder workaround. Turned on without it, the server reads an empty store again, which is the bug 1.4.1 fixed. A gain of about 3 runs in 48 is close to what changing the seed alone moves, so it did not justify a setting that can bring the bug back.
+
+The test builds are kept as diffs in the benchmark folder, so the decision can be checked again with other models.
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/) installed, so that `uvx` is on the path. Desktop apps do not always see your shell's path; LM Studio's release notes say `uvx` has to be on the system path. If a server fails to start, try the full path that `which uvx` prints.
