@@ -3621,6 +3621,12 @@ def test_readme_version_matches_code():
     assert "0.6.0" not in readme
 
 
+def test_glama_json_names_maintainer():
+    manifest = json.loads((_ROOT / "glama.json").read_text(encoding="utf-8"))
+    assert manifest["$schema"] == "https://glama.ai/mcp/schemas/server.json"
+    assert manifest["maintainers"] == ["jmiaie"]
+
+
 def test_server_json_matches_package():
     import tomllib
     from locus.core import __version__

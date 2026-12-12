@@ -7,11 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- `glama.json` at the repository root, with maintainer `jmiaie`, so the Glama MCP listing can be claimed.
+
 ### Fixed
 - A leading `~` in the store path and in the path given to `index`, `sync` and `diff` is now expanded to the home directory by Locus itself. Before, a shell that passes `~` through unchanged (Windows cmd, older PowerShell) made `locus --store ~/.locus index ~/notes` create a folder literally named `~` in the working directory. A store that was created that way stays where it is: pass its real path (for example `--store ./~/.locus`) or move the folder.
 
 ### Changed
 - Docs only: the README acknowledgements link MemPalace and obsidian-mind, the projects OMPA's design builds on. `docs/locus-vs-ompa.md` uses the `ompa` and `ompa-mcp` command names that OMPA 1.3.0 introduced. `CLAUDE.md` describes the current default (BM25, with the five other signals as an opt-in re-rank).
+- MCP tool definitions. Every tool description now says what the call returns, when to use a sibling tool instead, and any side effect the annotations do not already state. Every parameter has a description. Display titles are longer than the tool names and are copied onto each `tools/list` entry as `title`. Tool names, required parameters, defaults and runtime behaviour are unchanged.
 
 ---
 

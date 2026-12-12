@@ -93,11 +93,13 @@ def _list_tools(profile: str | None = None) -> dict:
         description = spec["description"]
         if profile == "core" and name == "locus_status":
             description += _more_tools_note()
+        annotations = dict(TOOL_ANNOTATIONS[name])
         tools.append({
             "name": name,
+            "title": annotations["title"],
             "description": description,
             "inputSchema": spec["input_schema"],
-            "annotations": dict(TOOL_ANNOTATIONS[name]),
+            "annotations": annotations,
         })
     return {"tools": tools}
 

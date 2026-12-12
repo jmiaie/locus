@@ -98,8 +98,36 @@ def test_every_tool_has_annotations():
         for key in HINT_KEYS:
             assert isinstance(ann[key], bool), (name, key)
         assert ann["title"]
+        assert len(ann["title"]) > len(name), name
         if ann["readOnlyHint"]:
             assert ann["destructiveHint"] is False, name
+
+
+def _schema_properties(schema: dict):
+    """Yield (dotted path, property schema) for every object property."""
+    props = schema.get("properties") or {}
+    for key, prop in props.items():
+        yield key, prop
+        if isinstance(prop, dict) and prop.get("properties"):
+            for child, child_prop in _schema_properties(prop):
+                yield f"{key}.{child}", child_prop
+
+
+def test_every_parameter_is_described():
+    """Schema description coverage is what lifts tool-definition quality."""
+    for name, spec in TOOLS.items():
+        description = spec["description"].strip()
+        assert len(description) >= 160, name
+        props = list(_schema_properties(spec["input_schema"]))
+        assert props, name
+        for path, prop in props:
+            assert (prop.get("description") or "").strip(), f"{name}.{path}"
+
+
+def test_list_tools_sends_display_title():
+    for tool in _list_tools("full")["tools"]:
+        assert tool["title"] == TOOL_ANNOTATIONS[tool["name"]]["title"]
+        assert tool["title"] == tool["annotations"]["title"]
 
 
 @pytest.mark.parametrize("name", [

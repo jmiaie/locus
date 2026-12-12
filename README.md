@@ -248,7 +248,7 @@ Each feature with its options and measured effect: [docs/features.md](https://gi
 
 ## MCP tools
 
-The full list of all 48 MCP tools, and the four prompts, is in [docs/tools.md](https://github.com/jmiaie/locus/blob/main/docs/tools.md). By default the server runs the `core` profile (the retrieval subset); start it with `--profile full` for every tool. See [tool profiles](https://github.com/jmiaie/locus/blob/main/docs/tools.md#tool-profiles). Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so clients can auto-approve read-only tools.
+The full list of all 48 MCP tools, and the four prompts, is in [docs/tools.md](https://github.com/jmiaie/locus/blob/main/docs/tools.md). By default the server runs the `core` profile (the retrieval subset); start it with `--profile full` for every tool. See [tool profiles](https://github.com/jmiaie/locus/blob/main/docs/tools.md#tool-profiles). Every tool carries a display `title` and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`), so clients can auto-approve read-only tools. [`glama.json`](glama.json) names the maintainer for the Glama listing.
 
 A no-dependency walkthrough in a checkout of this repo: `pip install -e .` then `python examples/mcp_sales_demo.py` (`--keep` leaves the temp store).
 

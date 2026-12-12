@@ -35,9 +35,11 @@ LOCUS_MCP_PROFILE=full locus mcp --store /path/to/.locus
 
 `--profile` wins over `LOCUS_MCP_PROFILE`. An unknown value exits with an error. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. Calling a tool that the active profile hides returns a tool error (`isError: true`) that names `--profile full`. In `core`, the `locus_status` description also says that more tools exist under `full`, and the server prints one line to stderr at startup.
 
+[`glama.json`](../glama.json) at the repository root names `jmiaie` as maintainer so the Glama listing can be claimed. It does not change the server.
+
 ### Tool annotations
 
-Every `tools/list` entry, in both profiles, carries an MCP `annotations` object with `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools. Read-only is judged by what a user can see: documents, knowledge graph, aliases, labels, feedback, the cluster registry and files on disk. `locus_retrieve` records hits in the hot-context bulletin by default (`track: true`) and is still marked read-only; pass `track: false` for a call that writes nothing. Destructive tools are `locus_forget`, `locus_sync`, `locus_restore`, `locus_remove_node`, `locus_add_node` (replaces a node of the same name), and `locus_export_kg` and `locus_snapshot` (overwrite their output file). `openWorldHint` is true only for `locus_ingest_github` and for the opt-in LLM paths of `locus_index` (`context_llm`) and `locus_retrieve_read` (`llm`).
+Every `tools/list` entry, in both profiles, carries a top-level `title` and an MCP `annotations` object with the same `title`, plus `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools. Read-only is judged by what a user can see: documents, knowledge graph, aliases, labels, feedback, the cluster registry and files on disk. `locus_retrieve` records hits in the hot-context bulletin by default (`track: true`) and is still marked read-only; pass `track: false` for a call that writes nothing. Destructive tools are `locus_forget`, `locus_sync`, `locus_restore`, `locus_remove_node`, `locus_add_node` (replaces a node of the same name), and `locus_export_kg` and `locus_snapshot` (overwrite their output file). `openWorldHint` is true only for `locus_ingest_github` and for the opt-in LLM paths of `locus_index` (`context_llm`) and `locus_retrieve_read` (`llm`).
 
 ## MCP Tools
 
