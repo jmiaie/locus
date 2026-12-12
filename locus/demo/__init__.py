@@ -168,6 +168,7 @@ class Hit:
     matched_terms: list[str] = field(default_factory=list)
     narrative: str = ""
     followup: bool = False    # read loop only: found by a follow-up search, not by the question's words
+    lines: list[str] = field(default_factory=list)  # the passage line by line, for pages that keep lists
 
 
 @dataclass
@@ -245,12 +246,17 @@ def open_engine(notes: str | Path, store: str | Path):
 # Running an example
 # ---------------------------------------------------------------------------
 
-def _section_and_text(content: str, section: str) -> str:
-    """Chunk text without its leading heading line, squeezed to one paragraph."""
+def _section_lines(content: str, section: str) -> list[str]:
+    """Chunk text without its leading heading line, one entry per non-empty line."""
     lines = [ln.strip() for ln in content.strip().splitlines() if ln.strip()]
     if lines and section and lines[0].lstrip("# ").strip() == section.strip():
         lines = lines[1:]
-    return " ".join(lines)
+    return lines
+
+
+def _section_and_text(content: str, section: str) -> str:
+    """Chunk text without its leading heading line, squeezed to one paragraph."""
+    return " ".join(_section_lines(content, section))
 
 
 def ask(engine, question: str, run: Run | None = None, **overrides) -> RunResult:
@@ -280,6 +286,7 @@ def ask(engine, question: str, run: Run | None = None, **overrides) -> RunResult
             provenance=c.provenance, text=_section_and_text(c.content or "", section),
             matched_terms=list(why.get("bm25_matched_terms", [])), narrative=why.get("narrative", ""),
             followup=bool(run.read) and c.chunk_id not in plain_ids,
+            lines=_section_lines(c.content or "", section),
         ))
     return RunResult(run=run, hits=hits, steps=steps)
 

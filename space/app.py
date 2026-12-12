@@ -65,6 +65,12 @@ def _valid_date(text: str) -> bool:
         return False
 
 
+def _quote(hit) -> str:
+    """The passage as a Markdown quote, line by line, so a list in a note stays a list."""
+    lines = getattr(hit, "lines", None) or [hit.text or "(heading only)"]
+    return "\n".join("> " + ln.lstrip("#").strip() if ln.startswith("#") else "> " + ln for ln in lines)
+
+
 def _plain(text: str) -> str:
     """Visitor text for display inside a code span: no backticks, no line breaks."""
     return " ".join(text.replace("`", "'").split())
@@ -94,7 +100,6 @@ def search(question, as_of, doc_type, read, limit):
     for h in result.hits:
         where = f"`{h.doc_path}` > {h.section}" if h.section else f"`{h.doc_path}`"
         matched = ", ".join(h.matched_terms) or "none in this passage"
-        text = h.text or "(heading only)"
         if h.followup:
             why = (
                 "*Why:* not found by your words. The read loop found it when it searched for the IDs "
@@ -105,7 +110,7 @@ def search(question, as_of, doc_type, read, limit):
             why = f"*Why:* {h.narrative}"
             score = "" if result.steps else f"score {h.score:.2f} · "
             detail = f"{score}keyword match · matched terms: {matched}"
-        out.append(f"**{h.rank}. {where}**\n\n> {text}\n\n{detail}\n\n{why}")
+        out.append(f"**{h.rank}. {where}**\n\n{_quote(h)}\n\n{detail}\n\n{why}")
     return "\n\n".join(out)
 
 

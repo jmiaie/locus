@@ -48,6 +48,12 @@ def test_free_search_validates_its_inputs(app):
     assert len(command) <= app.MAX_QUERY
 
 
+def test_a_list_in_a_note_stays_a_list_in_the_quoted_passage(app):
+    results = app.load_example("why")[5]
+    assert "> - The main branch must have a green CI run.\n> - Do not deploy after 16:00" in results
+    assert "run. - Do not deploy" not in results
+
+
 def test_note_viewer_only_serves_the_sample_notes(app):
     assert len(app.NOTE_PATHS) == 14
     assert app.show_note("../../../etc/passwd") == "Pick a note."
