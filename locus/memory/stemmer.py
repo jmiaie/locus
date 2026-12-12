@@ -21,14 +21,26 @@ __all__ = ["stem"]
 
 _VOWELS = frozenset("aeiou")
 
+# SQLite FTS5's porter tokenizer passes tokens longer than 64 bytes through
+# unstemmed (FTS5_PORTER_MAX_TOKEN).  Doing the same keeps both index backends
+# on the same terms and bounds the work on pathological tokens.
+MAX_STEM_LEN = 64
+
 
 def _cons(w: str, i: int) -> bool:
     c = w[i]
     if c in _VOWELS:
         return False
-    if c == "y":
-        return i == 0 or not _cons(w, i - 1)
-    return True
+    if c != "y":
+        return True
+    # A "y" is a consonant at the start or after a vowel, so along a run of
+    # "y"s the answer alternates.  Walk back to the start of the run instead of
+    # recursing once per letter (a long run of "y" raised RecursionError).
+    k = i
+    while k > 0 and w[k - 1] == "y":
+        k -= 1
+    first = k == 0 or w[k - 1] in _VOWELS
+    return first if (i - k) % 2 == 0 else not first
 
 
 def _m(stem: str) -> int:
@@ -153,6 +165,6 @@ def _porter(w: str) -> str:
 @lru_cache(maxsize=1 << 17)
 def stem(word: str) -> str:
     """Porter stem of a lower-case *word*.  Words with digits/underscores are kept."""
-    if not word.isalpha() or not word.isascii():
+    if not word.isalpha() or not word.isascii() or len(word) > MAX_STEM_LEN:
         return word
     return _porter(word)

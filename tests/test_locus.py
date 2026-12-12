@@ -3797,3 +3797,140 @@ def test_cli_index_with_chunking_flags_reads_the_expanded_store(tmp_path, monkey
     assert (home / "s" / "corpus").exists()
     from locus.memory.corpus import Corpus
     assert Corpus(home / "s" / "corpus").chunking.get("heading_context") is True
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-11 MCP smoke test follow-ups
+# ---------------------------------------------------------------------------
+
+def test_heading_only_section_joins_the_next_section():
+    from locus.memory.chunker import Chunker
+    text = (
+        "---\ntitle: t\n---\n\n# Heron backup runbook\n\n## Schedule\n\n"
+        "The cluster takes a snapshot every night.\n\n## Restore\n\n"
+        "A full restore takes about 40 minutes.\n"
+    )
+    chunks = Chunker().chunk_text(text, source="runbook.md")
+    contents = [c.content for c in chunks]
+    # No chunk is only a heading; the title rides with the first section.
+    assert all(c.strip() not in ("Heron backup runbook",) for c in contents)
+    assert contents[0].startswith("Heron backup runbook\n\nSchedule\n\n")
+    assert contents[1].startswith("Restore")
+
+
+def test_trailing_heading_only_section_is_still_indexed():
+    from locus.memory.chunker import Chunker
+    text = "# Notes\n\nSome body text here.\n\n## Appendix placeholder\n"
+    contents = [c.content for c in Chunker().chunk_text(text, source="n.md")]
+    assert any("Appendix placeholder" in c for c in contents)
+
+
+def test_heading_only_title_ranks_below_the_answer(tmp_path):
+    note = tmp_path / "runbook.md"
+    note.write_text(
+        "# Heron backup runbook\n\n## Schedule\n\nThe Heron cluster takes a full "
+        "snapshot every night at 02:30 UTC.\n\n## Restore\n\nTo restore, an operator "
+        "runs heronctl restore. A restore of the full cluster takes about 40 minutes.\n",
+        encoding="utf-8",
+    )
+    eng = LocusEngine(store_path=tmp_path / "s")
+    eng.index(note)
+    hits = eng.retrieve("how long does a restore from backup take", limit=3)
+    assert hits and all(h.content.strip() != "Heron backup runbook" for h in hits)
+
+
+def test_stemmer_handles_very_long_tokens_like_fts5():
+    from locus.memory.stemmer import MAX_STEM_LEN, stem
+    assert len(stem("y" * 5000)) == 5000          # no RecursionError
+    long_word = "x" * 60 + "ations"
+    assert len(long_word) > MAX_STEM_LEN and stem(long_word) == long_word
+    assert stem("happyyyyyyy") == "happyyyyyyi"
+    assert stem("ayyyyyy") == "ayyyyyi"
+
+
+def test_index_of_a_file_with_a_long_y_run(tmp_path):
+    note = tmp_path / "odd.md"
+    note.write_text("# Odd\n\n" + "y" * 3000 + " and some words\n", encoding="utf-8")
+    eng = LocusEngine(store_path=tmp_path / "s")
+    assert eng.index(note)["chunks"] >= 1
+
+
+def _runbook(tmp_path):
+    note = tmp_path / "notes" / "runbook.md"
+    note.parent.mkdir()
+    note.write_text(
+        "---\ntags: [smoke-test, runbook]\n---\n\n# Heron backup runbook\n\n## Schedule\n\n"
+        "The Heron cluster takes a full snapshot every night.\n\n## Restore\n\n"
+        "To restore, an operator runs heronctl restore. A restore takes about 40 minutes.\n",
+        encoding="utf-8",
+    )
+    return note
+
+
+def test_mcp_error_results_set_is_error(tmp_path):
+    from locus.mcp.server import _call_tool, _tool_response
+    eng = LocusEngine(store_path=tmp_path / "s")
+    eng.index(_runbook(tmp_path))
+    errors = [
+        _call_tool("locus_explain", {"chunk_id": "nope"}, engine=eng, profile="core"),
+        _call_tool("locus_retrieve", {"limit": 3}, engine=eng, profile="core"),
+        _call_tool("locus_retrieve", {"query": "x", "mode": "dense"}, engine=eng, profile="core"),
+        _call_tool("locus_inspect", {"doc_path": "nope.md"}, engine=eng, profile="core"),
+        _call_tool("locus_index", {"path": str(tmp_path / "missing.md")}, engine=eng, profile="core"),
+    ]
+    for res in errors:
+        assert res.get("error"), res
+        assert _tool_response(res)["isError"] is True
+    # A bad enum value names the allowed values, not just the exception type.
+    assert "bm25" in errors[2]["error"] and errors[2]["error"] != "ValueError"
+    # A missing path is an error, and does not report the store's doc count.
+    assert errors[4]["files"] == 0 and "Path not found" in errors[4]["error"]
+    ok = _call_tool("locus_status", {}, engine=eng, profile="core")
+    assert "isError" not in _tool_response(ok)
+
+
+def test_status_names_the_store_it_read(tmp_path):
+    eng = LocusEngine(store_path=tmp_path / "s")
+    assert eng.status()["store_path"] == str((tmp_path / "s").resolve())
+
+
+def test_forget_drops_bulletin_entries(tmp_path):
+    eng = LocusEngine(store_path=tmp_path / "s")
+    note = _runbook(tmp_path)
+    eng.index(note)
+    eng.retrieve("heronctl restore", limit=3, track=True)
+    assert eng.status()["bulletin"]["total_tracked"] > 0
+    result = eng.forget(str(note))
+    assert result["removed_bulletin_entries"] > 0
+    assert eng.status()["bulletin"]["total_tracked"] == 0
+    assert "Heron" not in eng.bulletin.inject()
+    # It stays gone after a restart.
+    again = LocusEngine(store_path=tmp_path / "s")
+    assert again.status()["bulletin"]["total_tracked"] == 0
+
+
+def test_explain_shows_inline_list_frontmatter_as_a_list(tmp_path):
+    eng = LocusEngine(store_path=tmp_path / "s")
+    eng.index(_runbook(tmp_path))
+    hit = eng.retrieve("heronctl restore", limit=1)[0]
+    fm = eng.explain(hit.chunk_id, "heronctl restore")["frontmatter"]
+    assert fm["tags"] == ["smoke-test", "runbook"]
+
+
+def test_entities_skip_capitalised_function_words():
+    from locus.memory.chunker import _extract_entities
+    ents = _extract_entities("The Heron cluster runs. When Kai deploys, This happens.")
+    assert "Heron" in ents and "Kai" in ents
+    assert not {"The", "When", "This"} & set(ents)
+
+
+def test_inspect_accepts_a_relative_path_and_suggests_the_stored_one(tmp_path, monkeypatch):
+    eng = LocusEngine(store_path=tmp_path / "s")
+    note = _runbook(tmp_path)
+    eng.index(note)
+    monkeypatch.chdir(note.parent)
+    assert eng.inspect_doc("runbook.md")["chunk_count"] >= 1
+    monkeypatch.chdir(tmp_path)
+    err = eng.inspect_doc("runbook.md")
+    assert err["error"].startswith("Document not found")
+    assert err["did_you_mean"] == [str(note)]

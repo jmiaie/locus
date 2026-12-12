@@ -120,6 +120,24 @@ def _default_mode() -> str:
     return env if env in RETRIEVAL_MODES else DEFAULT_RETRIEVAL_MODE
 
 
+def _display_frontmatter(fm: dict) -> dict:
+    """Frontmatter as a reader expects it: an inline list ``[a, b]`` as a list.
+
+    The chunker's frontmatter reader keeps every value as text, so ``explain``
+    showed ``tags: "[smoke-test, runbook]"`` while tag filters already read it
+    as two tags (2026-12-11 smoke test).  Display only; the stored value and
+    filtering are unchanged.
+    """
+    out: dict = {}
+    for key, value in (fm or {}).items():
+        if isinstance(value, str) and value.startswith("[") and value.endswith("]"):
+            items = [v.strip().strip("'\"") for v in value[1:-1].split(",")]
+            out[key] = [v for v in items if v]
+        else:
+            out[key] = value
+    return out
+
+
 def expand_home(path: str | os.PathLike) -> Path:
     """Expand a leading ``~`` the way a shell would.
 
@@ -325,11 +343,15 @@ class LocusEngine:
 
     def forget(self, doc_path: str) -> dict:
         """Remove a document's chunks, postings and its auto-extracted KG triples."""
+        doc_path = self._doc_key(doc_path)
         self._fire("pre_forget", doc_path=doc_path)
         removed = self.corpus.remove_file(doc_path)
         triples = self.kg.remove_extracted(doc_path)
+        bulletin = self.bulletin.forget_doc(doc_path)
         self._invalidate_cache()
         result = {"removed_chunks": removed, "removed_triples": triples, "doc": doc_path}
+        if bulletin:
+            result["removed_bulletin_entries"] = bulletin
         self._fire("post_forget", result=result)
         return result
 
@@ -1074,7 +1096,7 @@ class LocusEngine:
         if not chunk:
             return {"error": f"Chunk not found: {chunk_id}"}
 
-        fm = chunk.metadata.get("frontmatter", {})
+        fm = _display_frontmatter(chunk.metadata.get("frontmatter", {}))
         result: dict = {
             "chunk_id": chunk_id,
             "doc_path": chunk.doc_path,
@@ -1246,11 +1268,34 @@ class LocusEngine:
         )
         return [p.to_dict() for p in paths]
 
+    def _doc_key(self, doc_path: str) -> str:
+        """The stored key for *doc_path*: as given if indexed, else its
+        absolute form (documents are stored by absolute path, so a relative
+        path from the caller's working folder found nothing before)."""
+        if self.corpus.get_chunks_for_doc(doc_path):
+            return doc_path
+        try:
+            alt = str(expand_home(doc_path).resolve())
+        except (OSError, ValueError):
+            return doc_path
+        return alt if alt != doc_path and self.corpus.get_chunks_for_doc(alt) else doc_path
+
+    def _doc_not_found(self, doc_path: str) -> dict:
+        """Error for an unknown document, with up to 3 indexed paths that end
+        with the same file name, so a caller can retry with the stored path."""
+        name = Path(str(doc_path)).name
+        similar = [d for d in self.corpus.list_docs() if name and Path(d).name == name][:3]
+        err: dict = {"error": f"Document not found: {doc_path}"}
+        if similar:
+            err["did_you_mean"] = similar
+        return err
+
     def inspect_doc(self, doc_path: str, limit: int = 20) -> dict:
         """Return corpus statistics and top terms for a single document."""
+        doc_path = self._doc_key(doc_path)
         chunks = self.corpus.get_chunks_for_doc(doc_path)
         if not chunks:
-            return {"error": f"Document not found: {doc_path}"}
+            return self._doc_not_found(doc_path)
         terms = self.corpus.inspect_doc_terms(doc_path, limit=limit)
         entities: list[str] = []
         links: list[str] = []
@@ -1276,7 +1321,7 @@ class LocusEngine:
 
     def related_docs(self, doc_path: str, limit: int = 5) -> list[dict]:
         """Return the most similar documents to *doc_path* by TF-IDF cosine."""
-        return self._similarity.similar_to(doc_path, limit=limit)
+        return self._similarity.similar_to(self._doc_key(doc_path), limit=limit)
 
     def similarity_matrix(self) -> list[dict]:
         """Pairwise TF-IDF cosine similarities for all indexed documents."""
@@ -1415,6 +1460,9 @@ class LocusEngine:
     def status(self) -> dict:
         return {
             "version": __version__,
+            # Which store answered: a client that sends its own store_path can
+            # otherwise read an empty store and not know why.
+            "store_path": str(self.store_path.resolve()),
             "retrieval_mode": self.retrieval_mode,
             "corpus": self.corpus.stats(),
             "kg": self.kg.stats(),

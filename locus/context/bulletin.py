@@ -192,6 +192,36 @@ class ContextBulletin:
             self._persist(demoted)
         logger.info("Promoted %s to Tier 0 (pinned)", chunk_id)
 
+    def forget_doc(self, doc_path: str) -> int:
+        """Drop every entry (pinned, hot and archived) taken from *doc_path*.
+
+        Called when a document leaves the corpus.  Before this, its text stayed
+        in the bulletin and ``inject()`` could still put a forgotten document
+        into a prompt (found by the 2026-12-11 smoke test: 5 entries were still
+        tracked after the only document was forgotten).  Returns the count.
+        """
+        gone = [e for e in self._all.values() if e.doc_path == doc_path]
+        for entry in gone:
+            self._all.pop(entry.chunk_id, None)
+            if entry in self._tier0:
+                self._tier0.remove(entry)
+            if entry in self._tier1:
+                self._tier1.remove(entry)
+            self._delete_persisted(entry.chunk_id)
+        if self.db_path:
+            with self._conn() as conn:
+                conn.execute("DELETE FROM bulletin_entries WHERE doc_path = ?", (doc_path,))
+        removed = len(gone)
+        if self.archive_path and self.archive_path.is_dir():
+            for f in self.archive_path.glob("*.json"):
+                try:
+                    if json.loads(f.read_text(encoding="utf-8")).get("doc_path") == doc_path:
+                        f.unlink()
+                        removed += 1
+                except (OSError, ValueError):
+                    continue
+        return removed
+
     def promote_to_pin(self, chunk_id: str) -> bool:
         if chunk_id not in self._all:
             return False
