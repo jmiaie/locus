@@ -1,6 +1,9 @@
 """The browser demo in space/: its handlers, run without a server.  Skipped when Gradio is not installed."""
 import importlib.util
+import json
+import os
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -12,12 +15,25 @@ if not APP.exists():  # an sdist ships tests/ without space/
     pytest.skip("space/app.py is not part of this checkout", allow_module_level=True)
 
 
-@pytest.fixture(scope="module")
-def app():
+def _load():
     spec = importlib.util.spec_from_file_location("locus_space_app", APP)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    # The page deletes every sandbox in its folder at startup, so tests point it at a folder of their own.
+    saved = os.environ.get("LOCUS_DEMO_DIR")
+    os.environ["LOCUS_DEMO_DIR"] = str(tmp_path_factory.mktemp("sandboxes"))
+    try:
+        yield _load()
+    finally:
+        if saved is None:
+            os.environ.pop("LOCUS_DEMO_DIR", None)
+        else:
+            os.environ["LOCUS_DEMO_DIR"] = saved
 
 
 def test_each_example_button_fills_the_form_and_shows_its_expected_note(app):
@@ -65,19 +81,27 @@ def test_buttons_are_private_and_only_the_three_agent_tools_are_public(app):
     config = app.app.get_config_file()
     public = {d.get("api_name") for d in config["dependencies"] if d.get("api_visibility") == "public"}
     others = {d.get("api_visibility") for d in config["dependencies"] if d.get("api_visibility") != "public"}
-    assert public == {"search_notes", "list_notes", "read_note"}
+    assert public == {
+        "search_notes",
+        "list_notes",
+        "read_note",
+        "start_sandbox",
+        "add_document",
+        "search_sandbox",
+        "list_sandbox_documents",
+        "delete_sandbox",
+    }
     assert others == {"private"}
 
 
 def test_page_is_not_server_side_rendered_and_serves_mcp():
     # On a Space, Gradio's server-side rendering gave a blank page; see space/DEPLOY.md.
     source = (Path(__file__).resolve().parent.parent / "space" / "app.py").read_text(encoding="utf-8")
-    assert "app.launch(ssr_mode=False, mcp_server=True)" in source
+    launch = re.search(r"app\.launch\((.*)\)", source).group(1)
+    assert "ssr_mode=False" in launch and "mcp_server=True" in launch and "max_file_size" in launch
 
 
 def test_mcp_search_returns_json_with_the_reason_for_each_hit(app):
-    import json
-
     out = json.loads(app.search_notes("deploy freeze", limit=1))
     assert out["results"][0]["path"] == "runbooks/deploy.md"
     assert out["results"][0]["matched_terms"] and out["results"][0]["why"]
@@ -94,11 +118,109 @@ def test_mcp_search_returns_json_with_the_reason_for_each_hit(app):
 
 
 def test_mcp_note_tools_only_serve_the_sample_notes(app):
-    import json
-
     notes = json.loads(app.list_notes())
     assert len(notes) == 14 and {"path", "type", "title"} <= set(notes[0])
     assert "RB-01" in json.loads(app.read_note("runbooks/deploy.md"))["text"]
     for bad in ("../../../etc/passwd", "/etc/passwd", "", "runbooks"):
         with pytest.raises(app.gr.Error):
             app.read_note(bad)
+
+
+# ---------------------------------------------------------------------------
+# Your own files: the upload sandbox
+# ---------------------------------------------------------------------------
+
+
+def test_agent_sandboxes_are_separate_and_named_only_by_their_id(app):
+    a = json.loads(app.start_sandbox())["sandbox_id"]
+    b = json.loads(app.start_sandbox())["sandbox_id"]
+    assert a != b and len(a) == 32
+    app.add_document(a, "plan.md", "# Launch\n\nWe launch the tangerine app on March 3.")
+    found = json.loads(app.search_sandbox(a, "tangerine launch"))["results"]
+    assert found and found[0]["path"] == "plan.md" and found[0]["matched_terms"]
+    with pytest.raises(app.gr.Error, match="no documents"):
+        app.search_sandbox(b, "tangerine")
+    app.add_document(b, "other.txt", "The kumquat budget is 40 units.")
+    assert json.loads(app.search_sandbox(b, "tangerine"))["results"] == []
+    assert "tangerine" not in app.list_sandbox_documents(b)
+    # The sample index is untouched by uploads.
+    assert json.loads(app.search_notes("tangerine"))["results"] == []
+    for bad in ("", "0" * 32, "../../etc", "sandbox-" + a, a + "0", None):
+        with pytest.raises(app.gr.Error):
+            app.list_sandbox_documents(bad)
+    app.delete_sandbox(a)
+    assert not (app.BOX_BASE / f"sandbox-{a}").exists()
+    with pytest.raises(app.gr.Error, match="start_sandbox"):
+        app.search_sandbox(a, "tangerine")
+    app.delete_sandbox(b)
+
+
+def test_sandbox_limits_and_names(app):
+    s = json.loads(app.start_sandbox())["sandbox_id"]
+    stored = json.loads(app.add_document(s, "../../etc/passwd.md", "a note"))["stored_as"]
+    assert stored == "passwd.md" and (app.BOX_BASE / f"sandbox-{s}" / "docs" / "passwd.md").exists()
+    assert json.loads(app.add_document(s, "no type", "x"))["stored_as"] == "no-type.md"
+    for name in ("report.pdf", "deck.docx", "run.exe"):
+        with pytest.raises(app.gr.Error, match="text files"):
+            app.add_document(s, name, "x")
+    with pytest.raises(app.gr.Error, match="limit"):
+        app.add_document(s, "big.md", "x" * (app.MAX_FILE_BYTES + 1))
+    with pytest.raises(app.gr.Error, match="binary"):
+        app.add_document(s, "nul.txt", "a\x00b")
+    for i in range(app.MAX_FILES - 2):
+        app.add_document(s, f"n{i}.md", "word")
+    app.add_document(s, "n0.md", "replacing a file does not count twice")
+    with pytest.raises(app.gr.Error, match="at most"):
+        app.add_document(s, "one-too-many.md", "x")
+    app.delete_sandbox(s)
+    t = json.loads(app.start_sandbox())["sandbox_id"]
+    chunk = "word " * ((app.MAX_FILE_BYTES - 10) // 5)
+    with pytest.raises(app.gr.Error, match="in all"):
+        for i in range(6):
+            app.add_document(t, f"part{i}.md", chunk)
+    app.delete_sandbox(t)
+
+
+def test_page_upload_is_private_to_the_session_and_deleted_on_request(app, tmp_path):
+    first = tmp_path / "launch.md"
+    first.write_text("# Launch\n\nThe tangerine launch is on March 3.", encoding="utf-8")
+    session, out = app.upload_files(None, [str(first)])
+    assert "launch.md" in out and not first.exists()  # Gradio's copy of the upload is removed
+    path = app.Path(session["path"])
+    assert path.parent == app.BOX_BASE and path.is_dir()
+    session, found = app.search_own(session, "tangerine launch", False)
+    assert "launch.md" in found and "Why:" in found
+    other, nothing = app.search_own(None, "tangerine launch", False)
+    assert other is None and "Add a file first" in nothing
+    pdf = tmp_path / "scan.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    session, refused = app.upload_files(session, [str(pdf)])
+    assert "Not added" in refused and "PDF" in refused
+    session, gone = app.delete_own(session)
+    assert session is None and not path.exists() and "deleted" in gone
+
+
+def test_sweep_removes_idle_sandboxes_and_nothing_else(app, tmp_path):
+    s = json.loads(app.start_sandbox())["sandbox_id"]
+    path = app.BOX_BASE / f"sandbox-{s}"
+    outside = tmp_path / "sandbox-not-ours"
+    outside.mkdir()
+    app._box_remove(outside)
+    assert outside.exists()
+    stale = time.time() - app.BOX_TTL - 60
+    os.utime(path, (stale, stale))
+    app._box_sweep()
+    assert not path.exists()
+
+
+def test_a_document_locus_cannot_index_is_refused_and_leaves_the_sandbox_working(app):
+    # Found while building the upload: Locus's Porter stemmer recurses once per letter on a run of
+    # "y", so a single token of about 1,000 y's raises RecursionError while indexing.
+    s = json.loads(app.start_sandbox())["sandbox_id"]
+    app.add_document(s, "good.md", "The tangerine launch is on March 3.")
+    with pytest.raises(app.gr.Error, match="could not index"):
+        app.add_document(s, "odd.md", "y" * 2000)
+    docs = [d["name"] for d in json.loads(app.list_sandbox_documents(s))["documents"]]
+    assert docs == ["good.md"]
+    assert json.loads(app.search_sandbox(s, "tangerine"))["results"]
+    app.delete_sandbox(s)

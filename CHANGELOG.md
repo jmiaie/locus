@@ -7,8 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Known issues
+- Found while testing the browser demo's upload: the Porter stemmer recurses once per letter on a run of `y`, so a single token of about 1,000 or more `y` characters raises `RecursionError` and stops indexing of the folder. Normal text does not contain such a token. The demo refuses such a file and leaves the sandbox as it was; the stemmer itself is not changed here.
+
 ### Added
 - Browser demo: the Hugging Face Space is also an MCP server, at `https://jmiaie-locus-demo.hf.space/gradio_api/mcp/`, with three read-only tools over the sample notes (`search_notes`, `list_notes`, `read_note`). Why: the maintainer asked on 2026-12-12 for a way to let any agent try Locus without installing it. Two ways were weighed: turning on Gradio's built-in MCP server in the existing free Space, or running the full server over HTTP on a host of its own with a sign-in key. The first was chosen because it is free, needs no new host and reuses the read-only sample index, so it is safe to open to anyone. The full server stays the way to use Locus on your own notes. The tools are three small functions rather than the page's buttons, because the buttons return page Markdown; the buttons stay private. Details in `space/DEPLOY.md`; `tests/test_space.py` checks the tools and that the buttons stay private.
+- Browser demo: a "Your own files" tab and five MCP tools (`start_sandbox`, `add_document`, `search_sandbox`, `list_sandbox_documents`, `delete_sandbox`) let a visitor or an agent search up to 10 text files of their own (200 KB each, 1 MB in all; Markdown, text, RST, AsciiDoc, HTML). Why: on 2026-12-12 the maintainer asked for a way to try Locus on one's own files without installing it, kept apart from other visitors and deleted afterwards, the way the OMPA demo's sandbox works. Uploads go to a folder per browser session or per agent (named by a random id made on the server), indexed separately from the sample notes, and deleted on request, about 30 minutes after last use, and at every restart. Files still pass through Hugging Face's servers, so the page says plainly not to upload anything confidential. PDF and Word files are not taken, because Locus reads text and the package has no converter. `tests/test_space.py` checks that sandboxes are separate, ids and file types are checked, limits hold and deletion works.
 - `glama.json` at the repository root, with maintainer `jmiaie`, so the Glama MCP listing can be claimed.
 
 ### Changed

@@ -5,7 +5,7 @@ This folder is a complete Hugging Face Space: `README.md` (the Space card and it
 ## What it needs
 
 - A Hugging Face account. The free CPU tier (`cpu-basic`) is enough: the app holds one small read-only index in memory and calls no model.
-- No secrets, no tokens, no storage.
+- No secrets, no tokens, no persistent storage. Uploaded files live on the Space's temporary disk and are meant to disappear.
 - Gradio's `mcp` extra, which `requirements.txt` installs, for the MCP server.
 
 ## Steps
@@ -23,6 +23,7 @@ cd space
 pip install "gradio[mcp]==6.33.0" -r requirements.txt   # or: pip install "gradio[mcp]==6.33.0" -e ..  from a checkout
 python app.py                                      # http://127.0.0.1:7860, MCP at /gradio_api/mcp/
 pytest ../tests/test_space.py                      # the page's handlers, without a server
+LOCUS_DEMO_DIR=/tmp/my-sandboxes python app.py     # keep sandboxes in a folder used for nothing else
 ```
 
 ## Updating a published Space
@@ -41,6 +42,20 @@ Keep a note here of where the Space lives and what it runs:
 Why: the maintainer asked on 2026-12-12 for a way to let any agent try Locus without installing it. Two ways were weighed: turning on Gradio's built-in MCP server in the existing free Space, or running the full server over HTTP on a host of its own with a sign-in key. The first was chosen because it is free, needs no new host and reuses the read-only sample index, so it is safe to open to anyone. The full server stays the way to use Locus on your own notes. The tools are three small functions rather than the page's buttons, because the buttons return page Markdown; the buttons stay private.
 
 Limits: the free Space sleeps when idle, so the first call after a quiet spell waits for it to wake. Calls go through the page's queue (32 waiting at most, 4 running at a time). There is no sign-in and no per-caller rate limit.
+
+## Your own files (uploads)
+
+The "Your own files" tab and five MCP tools let a visitor or an agent search a few text files of their own. Why: on 2026-12-12 the maintainer asked for a way to try Locus on one's own files without installing it, kept apart from other visitors and deleted afterwards, the way the OMPA demo's sandbox works. Uploads go to a folder per browser session or per agent (named by a random id made on the server), indexed separately from the sample notes, and deleted on request, about 30 minutes after last use, and at every restart. Files still pass through Hugging Face's servers, so the page says plainly not to upload anything confidential. PDF and Word files are not taken, because Locus reads text and the package has no converter.
+
+How uploads are kept apart and removed:
+
+- Each browser session or agent gets a folder `sandbox-<id>` under the system temp directory (or `LOCUS_DEMO_DIR`), where `<id>` is a random 128-bit hex value made on the server. A browser keeps the folder in its `gr.State`; an agent gets the id from `start_sandbox` and passes it to `add_document`, `search_sandbox`, `list_sandbox_documents` and `delete_sandbox`, because Gradio's MCP server keeps no session. A tool accepts only 32 lowercase hex characters and opens only an existing folder; it never makes one from an id.
+- Each sandbox has its own Locus store next to its files. The sample index is never written to.
+- File names are reduced to letters, digits, `.`, `-` and `_`, so a name cannot leave the sandbox's `docs` folder. Only `.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.html` and `.htm` are taken. A file with a NUL byte near the start is refused as binary. PDF and Word files are refused: Locus reads text and has no converter.
+- Limits: 10 files and 1,000,000 bytes per sandbox, 200,000 bytes per file (`launch(max_file_size=...)` also stops a larger upload at Gradio's door), 300 characters per question, 60 sandboxes at once. When 60 exist, a new one takes the place of one idle for 5 minutes or more; otherwise the visitor is asked to try again in a few minutes.
+- Deletion: at once with Delete or `delete_sandbox`; otherwise a sweep every 5 minutes removes a sandbox idle for 30 minutes, so the wait can reach about 35 minutes. Every sandbox is removed when the app starts. Gradio's own copy of an upload is deleted as soon as it has been read, and `delete_cache` removes any left in Gradio's cache after 30 minutes.
+- If Locus cannot index a file (see the stemmer issue in `CHANGELOG.md`), the file is removed again, the sandbox is put back as it was, and the visitor is told.
+- The page and `start_sandbox` both say: a public demo on Hugging Face's servers, not for confidential documents. That is a warning, not a control.
 
 ## If the page comes up blank
 
