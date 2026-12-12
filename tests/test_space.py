@@ -257,3 +257,68 @@ def test_start_sandbox_can_preload_the_samples(app):
     assert any("TKT-118" in q for q in found["read_loop_searches"])
     for sid in (plain["sandbox_id"], full["sandbox_id"]):
         app.delete_sandbox(sid)
+
+
+def _request(forwarded=None, client="10.0.0.1"):
+    import gradio as gr
+
+    headers = {"x-forwarded-for": forwarded} if forwarded else {}
+    return gr.Request(headers=headers, client={"host": client})
+
+
+def test_visitor_key_is_the_last_public_address_and_never_the_address_itself(app):
+    key = app._owner(_request("8.8.8.8"))
+    assert key and "8.8.8.8" not in key
+    assert app._owner(_request("5.5.5.5, 8.8.8.8")) == key  # a forged first entry does not count
+    assert app._owner(_request("8.8.8.8, 10.1.2.3")) == key  # an internal hop after it is skipped
+    assert app._owner(_request("1.1.1.1")) != key
+    assert app._owner(_request(None, client="127.0.0.1")) is None  # local: no key, no limit
+    assert app._owner(None) is None
+
+
+def test_yes_no_options_only_take_true_as_yes(app):
+    assert app._yes(True) and app._yes("true")
+    for value in (False, "false", "no", 1, None, ""):
+        assert not app._yes(value)
+    assert json.loads(app.start_sandbox("false"))["documents"] == []
+
+
+def test_one_visitor_holds_at_most_five_sandboxes_and_others_are_untouched(app):
+    ids = [json.loads(app.start_sandbox(False, _request("9.9.9.9, 8.8.4.4")))["sandbox_id"] for _ in range(7)]
+    other = json.loads(app.start_sandbox(False, _request("1.0.0.1")))["sandbox_id"]
+    live = [(app.BOX_BASE / f"sandbox-{i}").is_dir() for i in ids]
+    assert live == [False, False] + [True] * app.PER_VISITOR
+    assert (app.BOX_BASE / f"sandbox-{other}").is_dir()
+    # Page uploads count to the same visitor.
+    sessions = [app.load_samples(None, _request("8.8.4.4"))[0] for _ in range(app.PER_VISITOR)]
+    assert all(app.Path(s["path"]).is_dir() for s in sessions)
+    assert not any((app.BOX_BASE / f"sandbox-{i}").is_dir() for i in ids)
+    for s in sessions:
+        app.delete_own(s)
+    app.delete_sandbox(other)
+
+
+def test_cleanup_skips_a_sandbox_while_a_call_runs_in_it(app):
+    sid = json.loads(app.start_sandbox())["sandbox_id"]
+    path = app.BOX_BASE / f"sandbox-{sid}"
+    old = path.stat().st_mtime - app.BOX_TTL - 60
+    os.utime(path, (old, old))
+    with app._box_locks.setdefault(sid, app.threading.Lock()):
+        app._box_sweep()
+        assert path.is_dir()  # in use: left alone
+    app._box_sweep()
+    assert not path.is_dir()
+
+
+
+def test_dates_must_be_written_yyyy_mm_dd(app):
+    import gradio as gr
+
+    for good in ("2025-06-01", "2024-02-29"):
+        assert app._valid_date(good)
+    # Python reads the first two as dates too, but Locus compares dates as text.
+    for bad in ("2025-W23-1", "20250601", "2025-6-01", "2025-02-30", "2025-06-0１", "01/06/2025"):
+        assert not app._valid_date(bad), bad
+    assert "YYYY-MM-DD" in app.search("carry over", "2025-W23-1", "any", False, 5)
+    with pytest.raises(gr.Error):
+        app.search_notes("carry over", in_force_on="2025-W23-1")
