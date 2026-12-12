@@ -90,7 +90,7 @@ JWT tokens are validated on every request by the gateway.
 
 You should see `auth.md` and `via=bm25`. `1.4692` is FTS5's score for this three-note corpus (SQLite 3.45). The corpus is three notes on purpose: with one note, BM25 IDF collapses, so the note is still the hit but its score is tiny (the CLI prints a score such as `0.000003`).
 
-**No notes at hand?** `locus demo` creates a sample folder of 14 notes and walks through four questions: why a result matched, what was in force on a date, following a reference from one note to another, and narrowing to one kind of document. It writes only inside `./locus-demo`. The command was added after 1.4.0; until the next release is on PyPI, run it with `uvx --from git+https://github.com/jmiaie/locus locus demo`. Guide: [four worked examples](https://github.com/jmiaie/locus/blob/main/docs/demo.md).
+**No notes at hand?** `locus demo` creates a sample folder of 14 notes and walks through four questions: why a result matched, what was in force on a date, following a reference from one note to another, and narrowing to one kind of document. It writes only inside `./locus-demo`. The command was added after 1.4.0; until the next release is on PyPI, run it with `uvx --from git+https://github.com/jmiaie/locus locus demo`. Guide: [four worked examples](https://github.com/jmiaie/locus/blob/main/docs/demo.md). Or try the same examples in a browser, with nothing to install: [Locus demo on Hugging Face](https://huggingface.co/spaces/jmiaie/locus-demo).
 
 Python:
 

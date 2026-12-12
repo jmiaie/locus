@@ -1,6 +1,6 @@
 # Demo: four worked examples
 
-`locus demo` copies a small sample folder next to you, indexes it and runs four questions. Each one shows one thing Locus does and the command behind it, so you can run it again with your own words. Back to the [README](../README.md).
+`locus demo` copies a small sample folder next to you, indexes it and runs four questions. Each one shows one thing Locus does and the command behind it, so you can run it again with your own words. Back to the [README](../README.md). The same examples run in a browser at the [Locus demo on Hugging Face](https://huggingface.co/spaces/jmiaie/locus-demo).
 
 Nothing leaves your machine and no model is called. The demo writes only inside the folder it creates (`./locus-demo` unless you pass `--dir`). It never touches your default `.locus` store, and it refuses the current folder as `--dir` for that reason.
 
