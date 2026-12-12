@@ -43,7 +43,7 @@ Change `sdk_version` in `README.md`, install that version locally, run `pytest t
 
 ## Keeping it working
 
-- `requirements.txt` pins a release (`locus-rag==1.4.1`, the first one with `locus.demo`). The first deployment, on 2026-12-11, installed Locus from the `main` branch because that release was not out yet; the Space keeps running that copy until this folder's `requirements.txt` is uploaded to it. Upload it only after the pinned release is on PyPI. `tests/test_demo.py` fails if a file here goes back to installing from GitHub.
+- `requirements.txt` pins a release (`locus-rag==1.4.1`, the first one with `locus.demo`). The first deployment, on 2026-12-11, installed Locus from the `main` branch because that release was not out yet; the Space may keep running that copy until this folder's `requirements.txt` is uploaded to it. Upload it only after the pinned release is on PyPI. `tests/test_demo.py` fails if `README.md`, `app.py` or `requirements.txt` here goes back to installing from GitHub.
 - `sdk_version` in `README.md` pins Gradio (6.33.0, the version this was tested with). Raise it on purpose, not by accident.
 - `python_version` is set to 3.12 because Locus needs Python 3.11 or newer and Spaces default to 3.10.
 - The examples and their text come from `locus.demo.EXAMPLES`, which `tests/test_demo.py` checks. `tests/test_space.py` checks this page's handlers when Gradio is installed and is skipped otherwise.

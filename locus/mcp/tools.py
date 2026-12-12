@@ -172,8 +172,7 @@ TOOLS: dict[str, dict] = {
         "description": (
             "Explain WHY a chunk was (or would be) retrieved for a query. "
             "Reports which BM25 terms matched, which KG entities link to the document, "
-            "and which structural signals fired. Returns a plain-English narrative. "
-            "Unique to graph-based RAG — impossible with vector search."
+            "and which structural signals fired. Returns a plain-English narrative."
         ),
         "input_schema": {
             "type": "object",

@@ -383,7 +383,8 @@ def main() -> None:
             from .memory.chunker import normalize_chunking
             from .memory.corpus import Corpus
             # Start from the store's current settings, then apply the flags.
-            current = Corpus(Path(args.store) / "corpus").chunking
+            from .core import expand_home
+            current = Corpus(expand_home(args.store) / "corpus").chunking
             chunking = normalize_chunking({**current, **opts})
     follow = None
     if args.cmd == "index" and args.follow_symlinks:

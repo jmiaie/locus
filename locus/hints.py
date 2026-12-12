@@ -121,7 +121,7 @@ def index_hint(engine, path: str | Path, pattern: str | None, result: dict, *,
 
     Only globs again when the run added no chunks, so normal runs pay nothing.
     """
-    root = Path(path)
+    root = Path(os.path.expanduser(os.fspath(path)))
     if root.is_file() or result.get("chunks"):
         return None
     if root.is_dir() and engine.corpus.iter_files(root, pattern):
