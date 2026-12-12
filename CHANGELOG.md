@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [1.5.0] - 2026-12-12
+
+Minor release. It fixes the gaps the 2026-12-11 end-to-end MCP smoke test found (error replies not marked as errors, title-only chunks outranking the answer, a Porter stemmer crash, forgotten documents left in the bulletin, relative paths, and more), gives `locus_status` a plainer description and every MCP tool a fuller one, and makes the browser demo on Hugging Face an MCP server with a private upload sandbox. The Python API and stores of 1.4.1 keep working. Why 1.5.0 and not 1.4.2: under Semantic Versioning a patch release holds only fixes that change nothing a caller relies on, and this release also adds reply fields (`store_path` in `locus_status`, `did_you_mean`, `removed_bulletin_entries`), accepts relative paths where only absolute ones worked, changes how new indexes chunk a heading with no text of its own, and marks error replies as errors over MCP. Nothing is removed or renamed, so it is not 2.0.0.
+
+### Upgrade notes
+
+- **MCP error replies now set `isError: true`.** In 1.4.x only the profile refusal did, so a client or agent that checks the flag saw most errors (unknown chunk id, missing `query`, bad `mode`, unknown document) as successes. `locus_index` on a path that does not exist is now an error too.
+- **An existing store keeps its title-only chunks until a file changes or the folder is indexed again with `sync`.** `reindex` reuses stored chunks and does not re-chunk. Run `locus --store <store> sync <folder>` once to get the new chunking everywhere.
+
 ### Fixed
 Found by the 2026-12-11 end-to-end MCP smoke test (locus-rag 1.4.0 from PyPI, core profile, driven over stdio by the `mcp` Python SDK the way an agent calls it; 30 Locus calls, then re-run on `main`). The maintainer asked on 2026-12-12 to fix what it found.
 
@@ -20,6 +31,11 @@ Found by the 2026-12-11 end-to-end MCP smoke test (locus-rag 1.4.0 from PyPI, co
 - **`locus_explain` shows an inline frontmatter list as a list.** `tags: [smoke-test, runbook]` was shown as the string `"[smoke-test, runbook]"`, while tag filters already read it as two tags. Display only; stored values and filtering are unchanged.
 - **`inspect`, `related_docs` and `forget` accept a path relative to the working folder.** Documents are stored by absolute path, so `locus_inspect` with `runbook.md` answered "Document not found". A relative path is now tried in its absolute form, and when a document is still not found the error lists up to 3 indexed paths with the same file name under `did_you_mean`.
 - **`locus_status` names the store it read** (`store_path`, absolute). A call that sends its own `store_path` gets a different, possibly empty store; the reply now shows which one answered.
+
+The two entries below come from the browser demo work on the same day.
+
+- Browser demo: a visitor's own sandbox used in the last 30 seconds is no longer replaced by their next one, and when all five of a visitor's sandboxes are in use a sixth is refused instead of going over the limit. Before, a sandbox still loading its files could be removed from under the call, and busy sandboxes let a visitor exceed 5. Found by Copilot's review of this change on 2026-12-12; `tests/test_space.py` checks both.
+- Browser demo: the in-force date must be written YYYY-MM-DD. The page and the MCP search accepted any form Python reads as a date, such as the ISO week date `2025-W23-1` or `20250601`, and Locus compares dates as text, so such a date filtered wrongly without saying so. Found by an automated review of the OMPA demo, which had the same check, on 2026-12-12; `tests/test_space.py` checks both forms are refused.
 
 ### Not changed, on purpose
 - A question that shares no words with the answer still misses or ranks it lower with the default BM25 (smoke test: "how long does it take to bring the whole system back from a backup" ranks the Schedule section above the Restore section, because both match only "take" and the title's "backup"). The local embedding re-rank (`locus-rag[dense-lite]`) addresses this in the Python API but is not exposed over MCP; whether to expose it is a product decision, not a bug fix.
@@ -35,11 +51,6 @@ Found by the 2026-12-11 end-to-end MCP smoke test (locus-rag 1.4.0 from PyPI, co
 - MCP: `locus_status` describes what it counts ("Status of the store: how many documents and chunks are indexed, ..."). With the old description ("Full status: corpus, KG, ...") and no `store_path` listed, Llama 3.2 3B did not call it for "how many documents" (0 of 6 runs); with the new one it did in 15 of 15. Measured in `benchmarks/published/2026-12-12-after-the-fix/`.
 - Docs only: the local models page records why no setting brings back the 1.4.0 tool list ("Why there is no switch for the old tool list" in `docs/local-models.md`): the old list did better only with the folder workaround, and turned on without it the empty-store bug returns.
 - MCP tool definitions. Every tool description now says what the call returns, when to use a sibling tool instead, and any side effect the annotations do not already state. Every parameter has a description. Display titles are longer than the tool names and are copied onto each `tools/list` entry as `title`. The 1.4.1 `store_path` rule stays: no tool advertises `".locus"` as a default, the core profile still omits `store_path` from the list, and `locus_restore` keeps its `.locus-restored` destination default. `locus_status` still leads with how many documents and chunks are indexed.
-
-
-### Fixed
-- Browser demo: a visitor's own sandbox used in the last 30 seconds is no longer replaced by their next one, and when all five of a visitor's sandboxes are in use a sixth is refused instead of going over the limit. Before, a sandbox still loading its files could be removed from under the call, and busy sandboxes let a visitor exceed 5. Found by Copilot's review of this change on 2026-12-12; `tests/test_space.py` checks both.
-- Browser demo: the in-force date must be written YYYY-MM-DD. The page and the MCP search accepted any form Python reads as a date, such as the ISO week date `2025-W23-1` or `20250601`, and Locus compares dates as text, so such a date filtered wrongly without saying so. Found by an automated review of the OMPA demo, which had the same check, on 2026-12-12; `tests/test_space.py` checks both forms are refused.
 
 ---
 
