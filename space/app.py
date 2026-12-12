@@ -22,7 +22,11 @@ whose name is a random id made on the server; a browser holds its handle in
 ``gr.State`` and an agent holds the id. A sandbox is deleted on request, about
 30 minutes after its last use, and at startup. Uploads never touch the sample
 index. This is a public server, so the page says not to upload anything
-confidential.
+confidential. So that one caller cannot take every slot, a visitor (told
+apart by a salted hash of their IP address, never the address itself) holds
+at most 5 sandboxes at once, browser and MCP together; starting a sixth
+removes that visitor's oldest. ``LOCUS_DEMO_PER_VISITOR`` changes the number
+(0 turns the limit off).
 
 The examples are ``locus.demo.EXAMPLES``, the same four the terminal demo
 runs. No model is called and nothing is sent anywhere.
@@ -32,6 +36,8 @@ Run it locally:  pip install "gradio[mcp]==6.33.0" -r requirements.txt && python
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -107,7 +113,7 @@ def search(question, as_of, doc_type, read, limit):
         return "Write the date as YYYY-MM-DD, for example 2025-06-01, or leave it empty."
     if doc_type not in TYPES:
         doc_type = "any"
-    run = _run_for(question, as_of, doc_type, bool(read), int(limit))
+    run = _run_for(question, as_of, doc_type, _yes(read), int(limit))
     with _lock:
         result = demo.ask(ENGINE, question, run)
     command = demo.command_for(question, run, "locus-demo/.locus", cli="locus")
@@ -218,7 +224,7 @@ def search_notes(
         limit = max(1, min(8, int(limit)))
     except (TypeError, ValueError):
         limit = 5
-    run = _run_for(question, in_force_on, doc_type, bool(follow_ids), limit)
+    run = _run_for(question, in_force_on, doc_type, _yes(follow_ids), limit)
     with _lock:
         result = demo.ask(ENGINE, question, run)
     return json.dumps(_result_json(question, run, result), ensure_ascii=False)
@@ -292,6 +298,7 @@ BOX_TTL = 30 * 60  # seconds a sandbox lives after its last use
 BOX_SWEEP_EVERY = 5 * 60  # seconds between sweeps
 MAX_BOXES = 60  # beyond this an idle sandbox makes room; if none is idle, new visitors wait
 BOX_BUSY_GRACE = 5 * 60  # a sandbox used this recently is never removed to make room
+PER_VISITOR = int(os.environ.get("LOCUS_DEMO_PER_VISITOR", "5"))  # live sandboxes per visitor; 0 = no limit
 MAX_FILES = 10  # documents per sandbox
 MAX_FILE_BYTES = 200_000  # per document
 MAX_BOX_BYTES = 1_000_000  # all documents in one sandbox
@@ -299,11 +306,14 @@ UPLOAD_TYPES = (".md", ".markdown", ".txt", ".rst", ".adoc", ".html", ".htm")
 _SID = re.compile(r"\A[0-9a-f]{32}\Z")
 _box_lock = threading.Lock()  # creating, sweeping and deleting sandboxes
 _box_locks: dict[str, threading.Lock] = {}  # one call at a time per sandbox
+_SALT = os.urandom(16)  # per process, so the visitor keys below mean nothing outside it
+_owners: dict[str, str] = {}  # sandbox folder name -> visitor key
 
 BOX_BUSY = "The demo is full right now: every sandbox is in use. Please try again in a few minutes."
 NO_BOX = (
     "No live sandbox has that id. Sandboxes are deleted about 30 minutes after their last use, "
-    "and all of them when the server restarts. Call start_sandbox for a new one."
+    "when the same caller starts more than 5, and all of them when the server restarts. "
+    "Call start_sandbox for a new one."
 )
 CONFIDENTIAL = (
     "This is a public demo on Hugging Face's servers. Do not upload anything confidential or personal. "
@@ -332,27 +342,82 @@ class Refused(ValueError):
     """A document or request the sandbox does not take; the message says why."""
 
 
+def _owner(request) -> str | None:
+    """Who is calling: a salted hash of their IP address, or None when it cannot be told.
+
+    The address is the last public one in the chain of proxies: the hop Hugging Face's
+    proxy saw, which a caller cannot forge by sending its own X-Forwarded-For header.
+    Locally (no public address anywhere) there is no key, and the per-visitor limit is off.
+    """
+    if request is None:
+        return None
+    headers = getattr(request, "headers", None) or {}
+    hops = [h.strip() for h in str(headers.get("x-forwarded-for") or "").split(",") if h.strip()]
+    client = getattr(getattr(request, "client", None), "host", None)
+    for hop in reversed([*hops, *([client] if client else [])]):
+        try:
+            address = ipaddress.ip_address(hop)
+        except ValueError:
+            continue
+        if address.is_global:
+            return hashlib.sha256(_SALT + address.packed).hexdigest()[:16]
+    return None
+
+
+def _yes(value) -> bool:
+    """A yes/no option.  Only true (or the text "true") is yes, so a "false" sent as text is no."""
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
+
+
 def _box_remove(path: Path) -> None:
     """Delete one sandbox folder.  Only ever a direct child of BOX_BASE made by this app."""
     path = Path(path)
     if path.parent == BOX_BASE and path.name.startswith(BOX_PREFIX) and not path.is_symlink():
         shutil.rmtree(path, ignore_errors=True)
     _box_locks.pop(path.name[len(BOX_PREFIX) :], None)
+    _owners.pop(path.name, None)
+
+
+def _box_retire(path: Path, idle_for: float | None = None) -> bool:
+    """Remove a sandbox unless a call is running in it, or (with *idle_for*) it was used in the
+    last *idle_for* seconds.  The age is read again here, just before removing.  True if gone."""
+    lock = _box_locks.get(path.name[len(BOX_PREFIX) :])
+    if lock is not None and not lock.acquire(blocking=False):
+        return False
+    try:
+        if idle_for is not None:
+            try:
+                if time.time() - path.stat().st_mtime < idle_for:
+                    return False
+            except OSError:  # already gone
+                pass
+        _box_remove(path)
+        return True
+    finally:
+        if lock is not None:
+            lock.release()
 
 
 def _boxes() -> list[Path]:
-    """Sandbox folders, least recently used first."""
+    """Sandbox folders, least recently used first.  A folder removed meanwhile is skipped."""
     if not BOX_BASE.exists():
         return []
-    found = [p for p in BOX_BASE.iterdir() if p.is_dir() and not p.is_symlink() and p.name.startswith(BOX_PREFIX)]
-    return sorted(found, key=lambda p: p.stat().st_mtime)
+    found = []
+    for p in BOX_BASE.iterdir():
+        try:
+            if p.is_dir() and not p.is_symlink() and p.name.startswith(BOX_PREFIX):
+                found.append((p.stat().st_mtime, p))
+        except OSError:
+            continue
+    return [p for _, p in sorted(found, key=lambda pair: pair[0])]
 
 
 def _box_sweep(everything: bool = False) -> None:
-    now = time.time()
     for p in _boxes():
-        if everything or now - p.stat().st_mtime > BOX_TTL:
+        if everything:
             _box_remove(p)
+        else:
+            _box_retire(p, idle_for=BOX_TTL)
 
 
 def _box_sweep_forever() -> None:
@@ -365,17 +430,30 @@ def _box_sweep_forever() -> None:
             pass
 
 
-def _new_box() -> Path:
+def _new_box(owner: str | None = None) -> Path:
     with _box_lock:
         BOX_BASE.mkdir(parents=True, exist_ok=True)
         _box_sweep()
         boxes = _boxes()
+        if owner and PER_VISITOR > 0:
+            # This visitor's oldest sandboxes make room for the new one.
+            mine = [p for p in boxes if _owners.get(p.name) == owner]
+            for p in list(mine):
+                if len(mine) < PER_VISITOR:
+                    break
+                if _box_retire(p):
+                    mine.remove(p)
+                    boxes.remove(p)
         if len(boxes) >= MAX_BOXES:
-            if time.time() - boxes[0].stat().st_mtime < BOX_BUSY_GRACE:
+            for p in boxes:  # the least recently used one that has been idle long enough
+                if _box_retire(p, idle_for=BOX_BUSY_GRACE):
+                    break
+            else:
                 raise BoxBusy
-            _box_remove(boxes[0])
         path = BOX_BASE / f"{BOX_PREFIX}{uuid.uuid4().hex}"
         (path / "docs").mkdir(parents=True)
+        if owner:
+            _owners[path.name] = owner
     return path
 
 
@@ -447,7 +525,7 @@ def _box_engine(path: Path):
 def _box_search(path: Path, question: str, follow_ids: bool, limit: int):
     if not _box_docs(path):
         raise Refused("This sandbox has no documents yet. Add a file first.")
-    run = _run_for(question, "", "any", bool(follow_ids), limit)
+    run = _run_for(question, "", "any", _yes(follow_ids), limit)
     return run, demo.ask(_box_engine(path), question, run)
 
 
@@ -460,12 +538,12 @@ def _box_drop(session: dict | None) -> None:
             _box_remove(Path(session["path"]))
 
 
-def _box_open(session: dict | None, create: bool) -> tuple[dict | None, Path | None]:
+def _box_open(session: dict | None, create: bool, owner: str | None = None) -> tuple[dict | None, Path | None]:
     path = Path(session["path"]) if session and session.get("path") else None
     if path is None or not path.is_dir():
         if not create:
             return None, None
-        path = _new_box()
+        path = _new_box(owner)
         session = {"path": str(path)}
     os.utime(path)  # mark it as in use for the sweep
     return session, path
@@ -480,7 +558,7 @@ def _doc_list(path: Path | None) -> str:
     return f"In your sandbox ({len(docs)} of {MAX_FILES} files, {used:,} of {MAX_BOX_BYTES:,} bytes): {names}"
 
 
-def upload_files(session, files):
+def upload_files(session, files, request: gr.Request = None):
     files = [f for f in (files or []) if f]
     if not files:
         return session, "Choose one or more text files first."
@@ -499,7 +577,7 @@ def upload_files(session, files):
             except OSError:
                 pass
     try:
-        session, path = _box_open(session, create=True)
+        session, path = _box_open(session, create=True, owner=_owner(request))
         with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
             added = _store(path, items)
     except BoxBusy:
@@ -510,10 +588,10 @@ def upload_files(session, files):
     return session, f"Indexed {names}. Now ask a question about them.\n\n{_doc_list(path)}"
 
 
-def load_samples(session):
+def load_samples(session, request: gr.Request = None):
     """Copy the invented sample files into this visitor's own sandbox, under the same rules as an upload."""
     try:
-        session, path = _box_open(session, create=True)
+        session, path = _box_open(session, create=True, owner=_owner(request))
         with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
             added = _store(path, _sample_items())
     except BoxBusy:
@@ -538,7 +616,7 @@ def search_own(session, question, read):
         return session, "Add a file first. Your sandbox is empty or has expired."
     try:
         with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
-            run, result = _box_search(path, question, bool(read), 5)
+            run, result = _box_search(path, question, _yes(read), 5)
     except Refused as exc:
         return session, _plain(str(exc))
     command = demo.command_for(question, run, "your-folder/.locus", cli="locus")
@@ -563,8 +641,8 @@ def _box_for(sandbox_id: str | None) -> tuple[str, Path]:
     return sid, path
 
 
-def start_sandbox(with_samples: bool = False) -> str:
-    """Start a private, throwaway sandbox for your own documents, and return its sandbox_id. Pass the id to add_document, search_sandbox, list_sandbox_documents and delete_sandbox. Nobody else can see it. It takes up to 10 text documents (Markdown, plain text, reStructuredText, AsciiDoc or HTML; not PDF), 200,000 bytes each and 1,000,000 in all, and is deleted about 30 minutes after its last use or at once with delete_sandbox. This is a public demo on Hugging Face's servers: do not add confidential or personal documents.
+def start_sandbox(with_samples: bool = False, request: gr.Request = None) -> str:
+    """Start a private, throwaway sandbox for your own documents, and return its sandbox_id. Pass the id to add_document, search_sandbox, list_sandbox_documents and delete_sandbox. Nobody else can see it. It takes up to 10 text documents (Markdown, plain text, reStructuredText, AsciiDoc or HTML; not PDF), 200,000 bytes each and 1,000,000 in all, and is deleted about 30 minutes after its last use or at once with delete_sandbox. One caller holds at most 5 sandboxes; starting another removes that caller's oldest. This is a public demo on Hugging Face's servers: do not add confidential or personal documents.
 
     Args:
         with_samples: If true, the sandbox starts with four short invented documents about a made-up bike shop (a returns policy, a support FAQ, a setup guide and firmware release notes), so you can try search_sandbox at once, for example with "how long do I have to return a bike".
@@ -573,11 +651,11 @@ def start_sandbox(with_samples: bool = False) -> str:
         JSON with "sandbox_id", the limits, and "documents" (the sample names, or an empty list).
     """
     try:
-        path = _new_box()
+        path = _new_box(_owner(request))
     except BoxBusy:
         raise gr.Error(BOX_BUSY) from None
     added: list[str] = []
-    if with_samples:
+    if _yes(with_samples):
         try:
             added = _store(path, _sample_items())
         except Refused as exc:
@@ -593,6 +671,7 @@ def start_sandbox(with_samples: bool = False) -> str:
                 "max_documents": MAX_FILES,
                 "max_bytes_per_document": MAX_FILE_BYTES,
                 "max_bytes_in_all": MAX_BOX_BYTES,
+                "max_sandboxes_per_caller": PER_VISITOR or None,
                 "types": list(UPLOAD_TYPES),
             },
             "warning": "Public demo: do not add confidential or personal documents.",
@@ -645,7 +724,7 @@ def search_sandbox(sandbox_id: str, question: str, follow_ids: bool = False, lim
     with _box_locks.setdefault(sid, threading.Lock()):
         os.utime(path)
         try:
-            run, result = _box_search(path, question, bool(follow_ids), limit)
+            run, result = _box_search(path, question, _yes(follow_ids), limit)
         except Refused as exc:
             raise gr.Error(str(exc)) from None
     return json.dumps(_result_json(question, run, result), ensure_ascii=False)
@@ -815,6 +894,8 @@ def build() -> gr.Blocks:
         delete_btn.click(delete_own, [own], [own, upload_out], **quiet)
 
         # The agent tools.  They are the only public endpoints, so they are the MCP server's only tools.
+        # The buttons' endpoints are private (not listed), but a client that copies what the page
+        # sends can still call them, as with any Gradio page; they get the same limits.
         for fn in (search_notes, list_notes, read_note, *SANDBOX_TOOLS):
             gr.api(fn, api_name=fn.__name__)
     page.queue(max_size=32, default_concurrency_limit=4)

@@ -53,12 +53,24 @@ How uploads are kept apart and removed:
 - Each sandbox has its own Locus store next to its files. The sample index is never written to.
 - File names are reduced to letters, digits, `.`, `-` and `_`, so a name cannot leave the sandbox's `docs` folder. Only `.md`, `.markdown`, `.txt`, `.rst`, `.adoc`, `.html` and `.htm` are taken. A file with a NUL byte near the start is refused as binary. PDF and Word files are refused: Locus reads text and has no converter.
 - Limits: 10 files and 1,000,000 bytes per sandbox, 200,000 bytes per file (`launch(max_file_size=...)` also stops a larger upload at Gradio's door), 300 characters per question, 60 sandboxes at once. When 60 exist, a new one takes the place of one idle for 5 minutes or more; otherwise the visitor is asked to try again in a few minutes.
+- One visitor holds at most 5 sandboxes at once, browser and agent together; starting a sixth removes that visitor's own oldest one, so one caller cannot take every slot. A visitor is told apart by a salted hash of the last public IP address in the `X-Forwarded-For` chain, which is the address Hugging Face's proxy saw; a caller cannot change it by sending a header of its own. The address itself is never stored or written anywhere, and the salt is new at every start. People behind one shared address share the 5. Without a public address (a local run) the limit is off. `LOCUS_DEMO_PER_VISITOR` in the Space's settings changes the number; 0 turns it off. Many callers on many addresses can still fill the cap.
 - Deletion: at once with Delete or `delete_sandbox`; otherwise a sweep every 5 minutes removes a sandbox idle for 30 minutes, so the wait can reach about 35 minutes. Every sandbox is removed when the app starts. Gradio's own copy of an upload is deleted as soon as it has been read, and `delete_cache` removes any left in Gradio's cache after 30 minutes.
 - If Locus cannot index a file (see the stemmer issue in `CHANGELOG.md`), the file is removed again, the sandbox is put back as it was, and the visitor is told.
 - The page and `start_sandbox` both say: a public demo on Hugging Face's servers, not for confidential documents. That is a warning, not a control.
 - Between choosing a file and pressing "Index my files", Gradio holds its copy of the upload in its cache and serves it at a `/gradio_api/file=` address that only that browser is shown. Indexing deletes that copy; an upload never indexed is removed by `delete_cache` within about 35 minutes.
 
 Tested on 2026-12-12. On a development machine: two MCP client sessions passed 21 of 21 checks (separate sandboxes, bad ids refused, PDF and oversize refused, the unindexable file refused with the sandbox left working, delete), and `pytest tests/` passed (681). On the public Space, in a browser without a sign-in: a Markdown file uploaded on the "Your own files" tab was indexed, a search returned its passage with the matched words, Delete removed it, and a search after that said the sandbox was empty. Not tested: live MCP calls from an outside client, many visitors at once, and the free tier's disk under 60 full sandboxes.
+
+## Per-visitor limit and other fixes after review (2026-12-12)
+
+Why: a review of the OMPA demo before merging its MCP endpoint found that one caller could take every sandbox slot in seconds (by calling `start_sandbox` in a loop, or a page button's endpoint directly), so the page told everyone else it was full. This page had the same gap with its 60 slots, and the maintainer asked for a fix to both on 2026-12-12. Changes:
+
+- The per-visitor limit above. Removing a visitor's own oldest sandbox was chosen over refusing a sixth, so a visitor who reloads the page or restarts an agent is never locked out by their own earlier sandboxes.
+- Yes/no options (`follow_ids`, `with_samples`) are read strictly. MCP checks types, but a plain HTTP call could send the text "false", which Python treats as true. Now only `true` (or the text "true") is yes.
+- The cleanup no longer removes a sandbox while a call runs in it, and reads its age again just before removing it. Listing sandboxes skips a folder removed meanwhile.
+- The page's buttons are private, so they are not listed and are not MCP tools. A client that copies what the page sends can still call them, as with any Gradio page; they make sandboxes under the same limits.
+
+Tested on a development machine: `tests/test_space.py` (19 passed, including the limit, a forged header, the yes/no options and the cleanup); the 25 MCP checks; 5 checks over MCP and plain HTTP with `X-Forwarded-For` set (one address keeps only its newest 5, a forged first entry counts to the real address, another address is untouched, a local call has no limit, `with_samples` "false" loads nothing); and 8 direct calls to the "Use sample files" endpoint held 5 sandboxes.
 
 ## Sample files
 
