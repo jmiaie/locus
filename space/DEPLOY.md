@@ -26,12 +26,12 @@ pytest ../tests/test_space.py                      # the page's handlers, withou
 
 ## Updating a published Space
 
-Upload the changed files to the Space again; it rebuilds by itself. To pick up new Locus code without changing a file, use "Factory rebuild" in the Space's settings. To go back, restore the earlier files from the Space's own history (a Space is a git repository).
+Upload the changed files to the Space again; it rebuilds by itself. A rebuild after a change to `app.py` alone may keep the Locus it installed before. To make the Space install newer Locus code, upload `requirements.txt` with `@main` replaced by the commit you tested (for example `@f410ef7`), or use "Factory rebuild" in the Space's settings. With a commit in that line you also know which code the Space runs. To go back, restore the earlier files from the Space's own history (a Space is a git repository).
 
 Keep a note here of where the Space lives and what it runs:
 
 - Published at: https://huggingface.co/spaces/jmiaie/locus-demo (public since 2026-12-12 UTC, free CPU basic hardware)
-- Last deployed: 2026-12-11 UTC, with `app.py` as in this folder and the package installed from `main` at `f4aeb56`
+- What is live: the Space's Files tab shows its `app.py` and the Locus commit named in its `requirements.txt`. First deployed 2026-12-11 UTC.
 
 ## If the page comes up blank
 
@@ -51,4 +51,4 @@ Change `sdk_version` in `README.md`, install that version locally, run `pytest t
 
 ## What was and was not tested
 
-Tested on a development machine on 2026-12-11 with Gradio 6.33.0: the page starts, every handler returns the expected results, and a search through the running server works. On the Space on 2026-12-11: the build ran, the page loaded in a desktop browser and example 3 returned the incident report and runbook RB-03. Not tested: the other three examples on the Space itself, and the look on a phone screen.
+Tested on a development machine on 2026-12-11 with Gradio 6.33.0: the page starts, every handler returns the expected results, and a search through the running server works. On the Space on 2026-12-11: the build ran, the page loaded in a desktop browser and example 3 returned the incident report and runbook RB-03. On the public Space on 2026-12-12, without a sign-in: examples 1, 2 and 4 returned the notes that `docs/demo.md` describes. Not tested: the look on a phone screen, and many visitors at once.
