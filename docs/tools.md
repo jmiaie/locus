@@ -35,6 +35,28 @@ LOCUS_MCP_PROFILE=full locus mcp --store /path/to/.locus
 
 `--profile` wins over `LOCUS_MCP_PROFILE`. An unknown value exits with an error. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. Calling a tool that the active profile hides returns a tool error (`isError: true`) that names `--profile full`. In `core`, the `locus_status` description also says that more tools exist under `full`, and the server prints one line to stderr at startup.
 
+### Dense re-rank (opt-in)
+
+Off by default: the server ranks with BM25 only, needs no model and makes no network calls. To re-rank every search with embeddings:
+
+```bash
+pip install "locus-rag[dense-lite]"           # fastembed on ONNX Runtime, no PyTorch
+claude mcp add locus -- locus mcp --store /path/to/.locus --rerank dense
+# or set the env var for the server process
+LOCUS_MCP_RERANK=dense locus mcp --store /path/to/.locus
+```
+
+`--rerank` wins over `LOCUS_MCP_RERANK`; the values are `off` and `dense`. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. With `dense`, every engine the server opens (the `--store` one and any `store_path` a call passes) uses the dense re-rank of [features.md](features.md#dense-re-rank-and-date-aware-ranking-optional-off-by-default): fastembed when `locus-rag[dense-lite]` is installed, otherwise sentence-transformers from `locus-rag[dense]`. If neither is installed the server exits at startup with the install command. `locus_status` reports the mode under `rerank`, and the server prints one line to stderr at startup when it is on. The tool list and arguments do not change.
+
+| (LongMemEval-S, 470 questions) | R@5 | MRR@10 | R_all@5 | nDCG@10 |
+|---|---|---|---|---|
+| `--rerank off` (default) | 0.9766 | 0.9107 | 0.8596 | 0.9043 |
+| `--rerank dense` | 0.9787 | 0.9343 | 0.8872 | 0.9305 |
+
+MRR@10, R_all@5 and nDCG@10 improve significantly; preference questions gain most (MRR 0.572 to 0.793). Measured 2026-12-11 with the same re-rank the server uses; report in [`benchmarks/published/2026-12-11-dense-lite/`](../benchmarks/published/2026-12-11-dense-lite/).
+
+Why it is opt-in: `locus-rag[dense-lite]` installs about 188 MB, the model downloads 87 MB on the first search (into `$FASTEMBED_CACHE_PATH`, default `~/.cache/fastembed`; `HF_HUB_OFFLINE=1` works after that), and the first search on a new corpus embeds every candidate document, about 7 s on 4 CPU threads. Later searches use the embedding cache. Turning it on downloads nothing until that first search.
+
 [`glama.json`](../glama.json) at the repository root names `jmiaie` as maintainer so the Glama listing can be claimed. It does not change the server.
 
 ### Tool annotations

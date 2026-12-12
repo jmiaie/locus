@@ -179,6 +179,10 @@ def main() -> None:
     _profile_help = ("Tool profile: core (retrieval tools, the default) or full (every tool). "
                      "Overrides env LOCUS_MCP_PROFILE.")
     p_mcp.add_argument("--profile", choices=("core", "full"), default=None, help=_profile_help)
+    _rerank_help = ("Re-rank every search: off (BM25 only, the default) or dense (embeddings; needs "
+                    'pip install "locus-rag[dense-lite]" and downloads an 87 MB model on first use). '
+                    "Overrides env LOCUS_MCP_RERANK.")
+    p_mcp.add_argument("--rerank", choices=("off", "dense"), default=None, help=_rerank_help)
 
     p_serve = sub.add_parser("serve", help="Start the HTTP JSON-RPC server")
     p_serve.add_argument("--host",  default=os.environ.get("LOCUS_HTTP_HOST", "127.0.0.1"),
@@ -193,6 +197,7 @@ def main() -> None:
                               "(env LOCUS_HTTP_TOKEN_FILE)")
     p_serve.add_argument("--cors-origin", default=None, help="Allowed browser origin (CORS off by default)")
     p_serve.add_argument("--profile", choices=("core", "full"), default=None, help=_profile_help)
+    p_serve.add_argument("--rerank", choices=("off", "dense"), default=None, help=_rerank_help)
 
     # ----------------------------------------------------------------
     # Watch
@@ -336,13 +341,15 @@ def main() -> None:
     # ----------------------------------------------------------------
     if args.cmd == "mcp":
         from .mcp.server import main as mcp_main
+        from .mcp.rerank import resolve_rerank, set_mode
         from .mcp.tools import resolve_profile
         try:
             profile = resolve_profile(args.profile)
-        except ValueError as e:
+            rerank = set_mode(resolve_rerank(args.rerank))
+        except (ValueError, RuntimeError) as e:
             print(f"error: {e}", file=sys.stderr)
             sys.exit(2)
-        mcp_main(store_path=args.mcp_store or args.store, profile=profile)
+        mcp_main(store_path=args.mcp_store or args.store, profile=profile, rerank=rerank)
         return
 
     if args.cmd == "serve":
@@ -350,10 +357,18 @@ def main() -> None:
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
         from .core import LocusEngine
         from .mcp.http_server import resolve_token, serve
+        from .mcp.rerank import make_reranker, resolve_rerank, set_mode, startup_hint
+        try:
+            set_mode(resolve_rerank(args.rerank))
+        except (ValueError, RuntimeError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            sys.exit(2)
         try:
             token = resolve_token(args.token, args.token_file)
+            if startup_hint():
+                logging.getLogger("locus").info(startup_hint())
             serve(
-                LocusEngine(store_path=args.store),
+                LocusEngine(store_path=args.store, reranker=make_reranker()),
                 host=args.host,
                 port=args.port,
                 token=token,
