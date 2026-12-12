@@ -56,6 +56,9 @@ How uploads are kept apart and removed:
 - Deletion: at once with Delete or `delete_sandbox`; otherwise a sweep every 5 minutes removes a sandbox idle for 30 minutes, so the wait can reach about 35 minutes. Every sandbox is removed when the app starts. Gradio's own copy of an upload is deleted as soon as it has been read, and `delete_cache` removes any left in Gradio's cache after 30 minutes.
 - If Locus cannot index a file (see the stemmer issue in `CHANGELOG.md`), the file is removed again, the sandbox is put back as it was, and the visitor is told.
 - The page and `start_sandbox` both say: a public demo on Hugging Face's servers, not for confidential documents. That is a warning, not a control.
+- Between choosing a file and pressing "Index my files", Gradio holds its copy of the upload in its cache and serves it at a `/gradio_api/file=` address that only that browser is shown. Indexing deletes that copy; an upload never indexed is removed by `delete_cache` within about 35 minutes.
+
+Tested on 2026-12-12. On a development machine: two MCP client sessions passed 21 of 21 checks (separate sandboxes, bad ids refused, PDF and oversize refused, the unindexable file refused with the sandbox left working, delete), and `pytest tests/` passed (681). On the public Space, in a browser without a sign-in: a Markdown file uploaded on the "Your own files" tab was indexed, a search returned its passage with the matched words, Delete removed it, and a search after that said the sandbox was empty. Not tested: live MCP calls from an outside client, many visitors at once, and the free tier's disk under 60 full sandboxes.
 
 ## If the page comes up blank
 
