@@ -1,4 +1,3 @@
-# The demo examples live in locus.demo, which was added after release 1.4.0.
-# Until the next release is on PyPI this installs Locus from the main branch.
-# After that release, replace the line below with:  locus-rag==<that version>
-locus-rag @ git+https://github.com/jmiaie/locus@main
+# The demo examples live in locus.demo, which is part of Locus from release 1.4.1.
+# Pinned to a release on purpose: raise the pin when a newer release should be shown.
+locus-rag==1.4.1

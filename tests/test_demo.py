@@ -132,12 +132,10 @@ def test_every_printed_command_runs(tmp_path, monkeypatch):
         assert r.returncode == 0, (line, r.stderr)
 
 
-def test_prerelease_wording_is_removed_at_the_next_release():
-    """Docs say the demo came after 1.4.0 and install it from git.  That must change with the version."""
+def test_demo_install_lines_name_the_released_package():
+    """The demo shipped in 1.4.1.  Its install lines must not go back to a GitHub install."""
     from locus import __version__
 
-    if __version__ == "1.4.0":
-        pytest.skip("still the release the wording refers to")
     stale = []
     for rel in ("README.md", "docs/demo.md", "space/README.md", "space/app.py", "space/requirements.txt"):
         path = ROOT / rel

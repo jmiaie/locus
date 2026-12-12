@@ -26,12 +26,12 @@ pytest ../tests/test_space.py                      # the page's handlers, withou
 
 ## Updating a published Space
 
-Upload the changed files to the Space again; it rebuilds by itself. A rebuild after a change to `app.py` alone may keep the Locus it installed before. To make the Space install newer Locus code, upload `requirements.txt` with `@main` replaced by the commit you tested (for example `@f410ef7`), or use "Factory rebuild" in the Space's settings. With a commit in that line you also know which code the Space runs. To go back, restore the earlier files from the Space's own history (a Space is a git repository).
+Upload the changed files to the Space again; it rebuilds by itself. A rebuild after a change to `app.py` alone may keep the Locus it installed before. To make the Space install a newer Locus, raise the release in `requirements.txt` (`locus-rag==<version>`) and upload it; the release must be on PyPI first, or the build fails. To show code that is not released yet, use `locus-rag @ git+https://github.com/jmiaie/locus@<commit you tested>` in the Space's copy of that file only. Either way the line says which code the Space runs. To go back, restore the earlier files from the Space's own history (a Space is a git repository).
 
 Keep a note here of where the Space lives and what it runs:
 
 - Published at: https://huggingface.co/spaces/jmiaie/locus-demo (public since 2026-12-12 UTC, free CPU basic hardware)
-- What is live: the Space's Files tab shows its `app.py` and the Locus commit named in its `requirements.txt`. First deployed 2026-12-11 UTC.
+- What is live: the Space's Files tab shows its `app.py` and the Locus release or commit named in its `requirements.txt`. First deployed 2026-12-11 UTC.
 
 ## If the page comes up blank
 
@@ -43,7 +43,7 @@ Change `sdk_version` in `README.md`, install that version locally, run `pytest t
 
 ## Keeping it working
 
-- `requirements.txt` installs Locus from the `main` branch, because `locus.demo` is newer than release 1.4.0. A rebuild should therefore pick up whatever is on `main` at that moment (not tested), and the page cannot tell you which commit it runs. After the next release, pin it: `locus-rag==<version>`. `tests/test_demo.py` fails after the version changes until the pre-release wording is gone.
+- `requirements.txt` pins a release (`locus-rag==1.4.1`, the first one with `locus.demo`). The first deployment, on 2026-12-11, installed Locus from the `main` branch because that release was not out yet; the Space may keep running that copy until this folder's `requirements.txt` is uploaded to it. Upload it only after the pinned release is on PyPI. `tests/test_demo.py` fails if `README.md`, `app.py` or `requirements.txt` here goes back to installing from GitHub.
 - `sdk_version` in `README.md` pins Gradio (6.33.0, the version this was tested with). Raise it on purpose, not by accident.
 - `python_version` is set to 3.12 because Locus needs Python 3.11 or newer and Spaces default to 3.10.
 - The examples and their text come from `locus.demo.EXAMPLES`, which `tests/test_demo.py` checks. `tests/test_space.py` checks this page's handlers when Gradio is installed and is skipped otherwise.

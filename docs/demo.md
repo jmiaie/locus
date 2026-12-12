@@ -14,13 +14,13 @@ locus demo --dir ~/try      # use another folder
 locus demo --reset          # put the sample notes back as shipped (removes notes you added)
 ```
 
-The `demo` command was added after release 1.4.0. Until the next release is on PyPI, run it straight from GitHub (needs [uv](https://docs.astral.sh/uv/)):
+The `demo` command arrived in release 1.4.1. With [uv](https://docs.astral.sh/uv/) it runs with nothing installed:
 
 ```bash
-uvx --from git+https://github.com/jmiaie/locus locus demo
+uvx locus-rag@latest demo
 ```
 
-From the next release on, `uvx locus-rag demo` does the same with nothing installed.
+`@latest` makes `uvx` fetch the newest release. Plain `uvx locus-rag demo` reuses a copy of Locus that `uvx` downloaded earlier, and a copy older than 1.4.1 does not know the `demo` command.
 
 Running it again reuses the folder and keeps any notes you edited. The demo refuses to write into a folder it did not create.
 
@@ -137,4 +137,4 @@ When you are done, delete the `locus-demo` folder.
 
 The four examples are data in [`locus/demo/__init__.py`](../locus/demo/__init__.py) (`EXAMPLES`). Each one states which note it expects first and which notes it expects to see or not see, and `tests/test_demo.py` checks that on every run. If a ranking change breaks an example, the test fails and the demo itself prints a note instead of teaching a wrong lesson. The demo fixes its own settings (keyword mode, default analyzer and chunking, Markdown files only), so `LOCUS_*` environment variables do not change it.
 
-At the next release: replace the "added after 1.4.0" wording and the `git+https` install lines in this page, the README and `space/` with `uvx locus-rag demo` and a version pin. `tests/test_demo.py` fails after the version changes until that is done.
+The install lines in this page, the README and `space/` name the released package (`uvx locus-rag@latest demo`, and `locus-rag==<version>` in `space/requirements.txt`). `tests/test_demo.py` fails if one of them goes back to installing from GitHub.

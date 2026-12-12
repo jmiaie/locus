@@ -160,7 +160,7 @@ OUTRO = (
 ### Run it yourself
 
 ```bash
-uvx --from git+https://github.com/jmiaie/locus locus demo      # the same four examples in your terminal
+uvx locus-rag@latest demo                                      # the same four examples in your terminal
 uvx locus-rag --store ~/.locus index ~/notes                   # index a folder of your own
 claude mcp add locus -- uvx locus-rag mcp --store ~/.locus     # give it to an agent
 ```

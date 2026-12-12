@@ -2669,7 +2669,7 @@ def test_github_bridge_matches():
 def test_version_is_0_8_0():
     # Retained for history; version is now 1.0.0
     from locus.core import __version__
-    assert __version__ == "1.4.0"
+    assert __version__ == "1.4.1"
 
 
 # -----------------------------------------------------------------------
@@ -2906,7 +2906,7 @@ def test_snapshot_inspect_missing(tmp_path):
 def test_version_is_0_9_0():
     # retained for history; version is now 1.0.0
     from locus.core import __version__
-    assert __version__ == "1.4.0"
+    assert __version__ == "1.4.1"
 
 
 # -----------------------------------------------------------------------
@@ -3216,7 +3216,7 @@ def test_engine_mark_relevant_irrelevant(tmp_path):
 
 def test_version_is_1_0_0():
     from locus.core import __version__
-    assert __version__ == "1.4.0"
+    assert __version__ == "1.4.1"
 
 
 # -----------------------------------------------------------------------
@@ -3757,3 +3757,37 @@ def test_tilde_in_store_and_index_paths_expands_to_home(tmp_path, monkeypatch):
     assert engine.index("~/notes")["files"] == 1
     assert engine.diff("~/notes")["unchanged"] == 1
     assert not (tmp_path / "~").exists()
+
+
+# -----------------------------------------------------------------------
+# Leading ~ in paths (1.4.1)
+# -----------------------------------------------------------------------
+
+def test_expand_home_keeps_an_explicit_relative_tilde_folder(tmp_path, monkeypatch):
+    from locus.core import expand_home
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert expand_home("~/.locus") == tmp_path / "home" / ".locus"
+    assert expand_home("./~/.locus") == Path("~/.locus")  # a folder named ~, not the home folder
+    assert expand_home(Path("plain")) == Path("plain")
+
+
+def test_cli_index_with_chunking_flags_reads_the_expanded_store(tmp_path, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "work"
+    (work / "notes").mkdir(parents=True)
+    (work / "notes" / "a.md").write_text("# A\n\nSome text about rollbacks.\n")
+    env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home),
+           "PYTHONPATH": str(Path(__file__).resolve().parent.parent)}
+    for flags in (["--heading-context"], ["--chunk-words", "300"]):
+        r = subprocess.run([sys.executable, "-m", "locus", "--store", "~/s", "index", "notes", *flags],
+                           cwd=work, env=env, capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, r.stderr
+        assert "does not exist" not in r.stderr
+    assert not (work / "~").exists()
+    assert (home / "s" / "corpus").exists()
+    from locus.memory.corpus import Corpus
+    assert Corpus(home / "s" / "corpus").chunking.get("heading_context") is True

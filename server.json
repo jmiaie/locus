@@ -2,19 +2,19 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
   "name": "io.github.jmiaie/locus",
   "title": "Locus",
-  "description": "Vectorless RAG over markdown: BM25, temporal knowledge graph and link walking, with provenance.",
+  "description": "Search your own files and see why each result matched. Filter by date. No LLM calls by default.",
   "repository": {
     "url": "https://github.com/jmiaie/locus",
     "source": "github"
   },
   "websiteUrl": "https://github.com/jmiaie/locus",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "locus-rag",
-      "version": "1.4.0",
+      "version": "1.4.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

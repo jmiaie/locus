@@ -27,6 +27,6 @@ The page searches 14 sample notes from a made-up company and shows, for every re
 - The sample notes are invented and were written for this demo (MIT license).
 - 14 short notes show how Locus behaves. They say nothing about accuracy on your documents.
 
-Run the same examples in a terminal: `uvx --from git+https://github.com/jmiaie/locus locus demo`.
+Run the same examples in a terminal: `uvx locus-rag@latest demo`.
 
 Source: [`space/` in the Locus repository](https://github.com/jmiaie/locus/tree/main/space).
