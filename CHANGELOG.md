@@ -7,22 +7,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [1.4.1] - 2026-12-12
+
+Patch release. It fixes the `store_path` default in the MCP tool list, which made small local models and clients that fill in schema defaults read an empty store, expands a leading `~` in paths, and adds `locus demo`. The Python API and stores of 1.4.0 keep working. Two fixes change where Locus looks for a store in edge cases and are listed first.
+
+### Upgrade notes
+
+- **A leading `~` in a store path now means the home directory, whatever the shell does.** If an earlier release created a folder literally named `~` in a working directory (Windows cmd and older PowerShell pass `~` through unchanged), that store stays where it is and is no longer the one `--store ~/.locus` opens. Pass its real path (for example `--store ./~/.locus`) or move the folder.
+- **The default tool list no longer shows `store_path`, and an empty `store_path` is read as not set.** With the `core` profile (the default), the 8 listed tools no longer list the optional `store_path` argument. It is still accepted on every tool that had it, and `--profile full` still lists it, now without a default. A call that sends `"store_path": ""` now uses the server's store; before, it used the server's working directory. A client that builds its calls from the listed schema and needs a different store per call should start the server with `--profile full`.
+
 ### Added
 
 - `locus demo`: a one-command walkthrough on sample data. It copies 14 sample notes (a made-up company's handbook, runbooks, decision records, an incident report and meeting notes, shipped inside the package) to `./locus-demo`, indexes them into a store inside that folder and runs four worked examples: why a result matched (`retrieve` and `explain`), what was in force on a date (`--in-force`), following an ID from one note to another (`--read`) and narrowing to one kind of document (`--type`). Each example prints the command behind it, and the output ends with what the demo does not show. `--dir PATH` picks the folder and `--reset` restores the sample notes. The demo never reads or writes the default store and refuses a folder it did not create. Guide: `docs/demo.md`. The examples are data in `locus.demo.EXAMPLES`, and `tests/test_demo.py` checks each one's expected result.
+- Browser demo: the same four examples run on a public page, the [Locus demo on Hugging Face](https://huggingface.co/spaces/jmiaie/locus-demo), over a read-only index of the sample notes. Its source is in `space/` and is not part of the package; `tests/test_space.py` checks its handlers in a CI job of its own.
+
+### Changed
+- Docs only: `docs/PRD.md`, `docs/locus-vs-ompa.md` and one row of `docs/COMPARISON.md` no longer refer to a product that is not publicly available.
+- Docs only: the README acknowledgements link MemPalace and obsidian-mind, the projects OMPA's design builds on. `docs/locus-vs-ompa.md` uses the `ompa` and `ompa-mcp` command names that OMPA 1.3.0 introduced. `CLAUDE.md` describes the current default (BM25, with the five other signals as an opt-in re-rank).
 
 ### Fixed
 - Browser demo (`space/app.py`): a quoted passage that is a list in the note is shown as a list. It was run together on one line. `locus.demo.Hit` has a new `lines` field for this; `text` is unchanged.
 - MCP: the core tool list no longer lists `store_path`, and no tool advertises `".locus"` as its default any more. Small local models copied that default into their calls, and clients that fill in schema defaults (`mcpo`) always sent it. The server then used `./.locus` in its own working directory, created empty when missing, instead of the store given with `--store`, so a search answered "store is empty". The argument is still accepted on every tool that had it, `--profile full` still lists it (without a default), and an empty `store_path` is now read as not set. `locus_restore` keeps its `.locus-restored` default, which names a destination. Found by the local models test in `benchmarks/published/2026-12-11-local-models/`; with the README's command, Qwen2.5 3B went from 7 of 24 tasks to 19 of 24 (measured on an earlier build of this fix with the same core tool list).
 - A leading `~` in the store path and in the path given to `index`, `sync` and `diff` is now expanded to the home directory by Locus itself. Before, a shell that passes `~` through unchanged (Windows cmd, older PowerShell) made `locus --store ~/.locus index ~/notes` create a folder literally named `~` in the working directory. A store that was created that way stays where it is: pass its real path (for example `--store ./~/.locus`) or move the folder.
 
-### Changed
-- Docs only: `docs/PRD.md`, `docs/locus-vs-ompa.md` and one row of `docs/COMPARISON.md` no longer refer to a product that is not publicly available.
-- Docs only: the README acknowledgements link MemPalace and obsidian-mind, the projects OMPA's design builds on. `docs/locus-vs-ompa.md` uses the `ompa` and `ompa-mcp` command names that OMPA 1.3.0 introduced. `CLAUDE.md` describes the current default (BM25, with the five other signals as an opt-in re-rank).
-
 ### Documentation
 
-- Local models guide, [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md): setup for llama.cpp, LM Studio, Jan, Open WebUI (through `mcpo`) and Ollama, with what was run and what is only matched to vendor documentation. Includes a tool-calling test of the 8 core tools with four small local models, and a known issue in 1.4.0: the tool list advertises `".locus"` as the `store_path` default, which small models and `mcpo` send back, so calls can read an empty store unless the server is started from the folder that holds `.locus`. Scripts and transcripts: `benchmarks/published/2026-12-11-local-models/`.
+- Local models guide, [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md): setup for llama.cpp, LM Studio, Jan, Open WebUI (through `mcpo`) and Ollama, with what was run and what is only matched to vendor documentation. Includes a tool-calling test of the 8 core tools with four small local models, and a known issue in 1.4.0: the tool list advertises `".locus"` as the `store_path` default, which small models and `mcpo` send back, so calls can read an empty store unless the server is started from the folder that holds `.locus`. This release fixes it (see Fixed). Scripts and transcripts: `benchmarks/published/2026-12-11-local-models/`.
 
 ---
 

@@ -13,7 +13,7 @@ Both libraries are by Micap AI. They share a local-first stance (SQLite, no requ
 | | Locus | OMPA |
 | --- | --- | --- |
 | Job | Explainable retrieval over your files | Persistent agent memory (write path + search) |
-| Package | `pip install locus-rag` (this repo, 1.4.0) | `pip install ompa` |
+| Package | `pip install locus-rag` (this repo, 1.4.1) | `pip install ompa` |
 | Requires | Python 3.11+, zero runtime dependencies | Python 3.10+, Typer / Rich / python-frontmatter; optional `ompa[semantic]` for local embeddings |
 | You point it at | A folder of documents (Markdown, text, HTML, RST, AsciiDoc and code by default; `--pattern '**/*.md'` for Markdown only) | A vault (`ompa init`) |
 | Typical commands | `locus index ./notes` then `locus retrieve "…"` | `ompa init`, `ompa write-note`, `ompa search`, `ompa session-start` |
