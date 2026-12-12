@@ -6,6 +6,7 @@ This folder is a complete Hugging Face Space: `README.md` (the Space card and it
 
 - A Hugging Face account. The free CPU tier (`cpu-basic`) is enough: the app holds one small read-only index in memory and calls no model.
 - No secrets, no tokens, no storage.
+- Gradio's `mcp` extra, which `requirements.txt` installs, for the MCP server.
 
 ## Steps
 
@@ -19,8 +20,8 @@ This folder is a complete Hugging Face Space: `README.md` (the Space card and it
 
 ```bash
 cd space
-pip install "gradio==6.33.0" -r requirements.txt   # or: pip install "gradio==6.33.0" -e ..  from a checkout
-python app.py                                      # http://127.0.0.1:7860
+pip install "gradio[mcp]==6.33.0" -r requirements.txt   # or: pip install "gradio[mcp]==6.33.0" -e ..  from a checkout
+python app.py                                      # http://127.0.0.1:7860, MCP at /gradio_api/mcp/
 pytest ../tests/test_space.py                      # the page's handlers, without a server
 ```
 
@@ -32,6 +33,14 @@ Keep a note here of where the Space lives and what it runs:
 
 - Published at: https://huggingface.co/spaces/jmiaie/locus-demo (public since 2026-12-12 UTC, free CPU basic hardware)
 - What is live: the Space's Files tab shows its `app.py` and the Locus release or commit named in its `requirements.txt`. First deployed 2026-12-11 UTC.
+
+## The MCP server
+
+`app.launch(..., mcp_server=True)` makes the Space an MCP server at `https://jmiaie-locus-demo.hf.space/gradio_api/mcp/` (streamable HTTP; Gradio also serves SSE at `/gradio_api/mcp/sse`). Gradio turns every public endpoint into a tool, so the page's buttons stay private and the only public endpoints are the three functions given to `gr.api`: `search_notes`, `list_notes` and `read_note`. On the Space Gradio prefixes their names with the Space name (`locus_demo_search_notes` and so on). They return JSON and refuse bad input with an error the agent can read. `read_note` serves only the 14 sample note paths, so no tool reaches any other file on the Space. The index is read-only, so all agents share it safely.
+
+Why: the maintainer asked on 2026-12-12 for a way to let any agent try Locus without installing it. Two ways were weighed: turning on Gradio's built-in MCP server in the existing free Space, or running the full server over HTTP on a host of its own with a sign-in key. The first was chosen because it is free, needs no new host and reuses the read-only sample index, so it is safe to open to anyone. The full server stays the way to use Locus on your own notes. The tools are three small functions rather than the page's buttons, because the buttons return page Markdown; the buttons stay private.
+
+Limits: the free Space sleeps when idle, so the first call after a quiet spell waits for it to wake. Calls go through the page's queue (32 waiting at most, 4 running at a time). There is no sign-in and no per-caller rate limit.
 
 ## If the page comes up blank
 

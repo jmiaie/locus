@@ -60,13 +60,45 @@ def test_note_viewer_only_serves_the_sample_notes(app):
     assert "RB-01" in app.show_note("runbooks/deploy.md")
 
 
-def test_page_builds_with_private_endpoints(app):
+def test_buttons_are_private_and_only_the_three_agent_tools_are_public(app):
+    # Every public endpoint becomes an MCP tool, so the public set is exactly the three read-only tools.
     config = app.app.get_config_file()
-    visibility = {d.get("api_visibility") for d in config["dependencies"]}
-    assert visibility == {"private"}
+    public = {d.get("api_name") for d in config["dependencies"] if d.get("api_visibility") == "public"}
+    others = {d.get("api_visibility") for d in config["dependencies"] if d.get("api_visibility") != "public"}
+    assert public == {"search_notes", "list_notes", "read_note"}
+    assert others == {"private"}
 
 
-def test_page_is_not_server_side_rendered():
+def test_page_is_not_server_side_rendered_and_serves_mcp():
     # On a Space, Gradio's server-side rendering gave a blank page; see space/DEPLOY.md.
     source = (Path(__file__).resolve().parent.parent / "space" / "app.py").read_text(encoding="utf-8")
-    assert "app.launch(ssr_mode=False)" in source
+    assert "app.launch(ssr_mode=False, mcp_server=True)" in source
+
+
+def test_mcp_search_returns_json_with_the_reason_for_each_hit(app):
+    import json
+
+    out = json.loads(app.search_notes("deploy freeze", limit=1))
+    assert out["results"][0]["path"] == "runbooks/deploy.md"
+    assert out["results"][0]["matched_terms"] and out["results"][0]["why"]
+    dated = json.loads(app.search_notes("carry over", in_force_on="2025-06-01"))
+    assert "handbook/time-off-2026.md" not in {r["path"] for r in dated["results"]}
+    follow = json.loads(app.search_notes("payment provider outage", follow_ids=True))
+    assert any("RB-03" in s for s in follow["read_loop_searches"])
+    assert json.loads(app.search_notes("zzqq"))["results"] == []
+    for bad in ({"in_force_on": "June"}, {"doc_type": "nonsense"}):
+        with pytest.raises(app.gr.Error):
+            app.search_notes("deploy", **bad)
+    with pytest.raises(app.gr.Error):
+        app.search_notes("   ")
+
+
+def test_mcp_note_tools_only_serve_the_sample_notes(app):
+    import json
+
+    notes = json.loads(app.list_notes())
+    assert len(notes) == 14 and {"path", "type", "title"} <= set(notes[0])
+    assert "RB-01" in json.loads(app.read_note("runbooks/deploy.md"))["text"]
+    for bad in ("../../../etc/passwd", "/etc/passwd", "", "runbooks"):
+        with pytest.raises(app.gr.Error):
+            app.read_note(bad)

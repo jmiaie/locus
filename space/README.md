@@ -26,6 +26,7 @@ The page searches 14 sample notes from a made-up company and shows, for every re
 - The index is read-only. Visitors cannot add documents, and searches are not stored.
 - The sample notes are invented and were written for this demo (MIT license).
 - 14 short notes show how Locus behaves. They say nothing about accuracy on your documents.
+- Agents can use it too: the Space is an MCP server at `https://jmiaie-locus-demo.hf.space/gradio_api/mcp/` with three read-only tools over the same notes (`search_notes`, `list_notes`, `read_note`). For Claude Code: `claude mcp add --transport http locus-demo https://jmiaie-locus-demo.hf.space/gradio_api/mcp/`.
 
 Run the same examples in a terminal: `uvx locus-rag@latest demo`.
 

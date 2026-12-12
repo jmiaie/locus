@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Added
+- Browser demo: the Hugging Face Space is also an MCP server, at `https://jmiaie-locus-demo.hf.space/gradio_api/mcp/`, with three read-only tools over the sample notes (`search_notes`, `list_notes`, `read_note`). Why: the maintainer asked on 2026-12-12 for a way to let any agent try Locus without installing it. Two ways were weighed: turning on Gradio's built-in MCP server in the existing free Space, or running the full server over HTTP on a host of its own with a sign-in key. The first was chosen because it is free, needs no new host and reuses the read-only sample index, so it is safe to open to anyone. The full server stays the way to use Locus on your own notes. The tools are three small functions rather than the page's buttons, because the buttons return page Markdown; the buttons stay private. Details in `space/DEPLOY.md`; `tests/test_space.py` checks the tools and that the buttons stay private.
 - `glama.json` at the repository root, with maintainer `jmiaie`, so the Glama MCP listing can be claimed.
 
 ### Changed
