@@ -22,6 +22,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Docs only: the local models page records why no setting brings back the 1.4.0 tool list ("Why there is no switch for the old tool list" in `docs/local-models.md`): the old list did better only with the folder workaround, and turned on without it the empty-store bug returns.
 - MCP tool definitions. Every tool description now says what the call returns, when to use a sibling tool instead, and any side effect the annotations do not already state. Every parameter has a description. Display titles are longer than the tool names and are copied onto each `tools/list` entry as `title`. The 1.4.1 `store_path` rule stays: no tool advertises `".locus"` as a default, the core profile still omits `store_path` from the list, and `locus_restore` keeps its `.locus-restored` destination default. `locus_status` still leads with how many documents and chunks are indexed.
 
+
+### Fixed
+- Browser demo: the in-force date must be written YYYY-MM-DD. The page and the MCP search accepted any form Python reads as a date, such as the ISO week date `2025-W23-1` or `20250601`, and Locus compares dates as text, so such a date filtered wrongly without saying so. Found by an automated review of the OMPA demo, which had the same check, on 2026-12-12; `tests/test_space.py` checks both forms are refused.
+
 ---
 
 ## [1.4.1] - 2026-12-12

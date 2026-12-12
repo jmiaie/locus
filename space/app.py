@@ -87,10 +87,15 @@ def _run_for(question: str, as_of: str, doc_type: str, read: bool, limit: int) -
 
 
 def _valid_date(text: str) -> bool:
+    """A calendar date written YYYY-MM-DD.  Locus compares dates as text, so other forms that
+    Python reads as dates (2026-W25-1, 20260615) are refused rather than filtering wrongly."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", text):
+        return False
     try:
-        return text.isascii() and len(text) == 10 and bool(date.fromisoformat(text))
+        date.fromisoformat(text)
     except ValueError:
         return False
+    return True
 
 
 def _quote(hit) -> str:

@@ -309,3 +309,16 @@ def test_cleanup_skips_a_sandbox_while_a_call_runs_in_it(app):
     app._box_sweep()
     assert not path.is_dir()
 
+
+
+def test_dates_must_be_written_yyyy_mm_dd(app):
+    import gradio as gr
+
+    for good in ("2025-06-01", "2024-02-29"):
+        assert app._valid_date(good)
+    # Python reads the first two as dates too, but Locus compares dates as text.
+    for bad in ("2025-W23-1", "20250601", "2025-6-01", "2025-02-30", "2025-06-0１", "01/06/2025"):
+        assert not app._valid_date(bad), bad
+    assert "YYYY-MM-DD" in app.search("carry over", "2025-W23-1", "any", False, 5)
+    with pytest.raises(gr.Error):
+        app.search_notes("carry over", in_force_on="2025-W23-1")
