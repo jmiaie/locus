@@ -16,8 +16,9 @@ _PATTERN_DESC = (
 )
 
 _STORE = (
-    "Locus store directory for this call. Omit to use the directory the server "
-    "was started with (usually .locus). A value whose path parts include '..' is rejected."
+    "Another store to use for this call. Omit to use the store the server was "
+    "started with. A value whose path parts include '..' is rejected. An empty "
+    "string is treated as omitted."
 )
 
 _DATE = "Calendar date YYYY-MM-DD. Omit for no date cut."
@@ -64,8 +65,9 @@ def _array(item_type: str, description: str, *, default=_UNSET) -> dict:
     return prop
 
 
-def _store(default: str = ".locus", description: str = _STORE) -> dict:
-    return _string(description, default=default)
+def _store(description: str = _STORE) -> dict:
+    """Optional per-call store override. No schema default: a listed ".locus" is sent back by clients."""
+    return _string(description)
 
 
 _FILTERS = {
@@ -474,11 +476,12 @@ TOOLS: dict[str, dict] = {
     # ------------------------------------------------------------------
     "locus_status": {
         "description": (
-            "Report version, retrieval mode, and counts for the corpus, knowledge graph, "
-            "bulletin, token budget, entity resolver, annotations and feedback. "
-            "Use locus_doctor for pass/warn/fail checks, locus_kg_stats for graph counts "
-            "alone, locus_session_start when you also want the hot-context text. "
-            "Does not change the store."
+            "Status of the store: how many documents and chunks are indexed, plus "
+            "knowledge-graph, bulletin, budget, resolver, annotation and feedback counts, "
+            "the version and the retrieval mode. Call it with no arguments; it reads the "
+            "server's store and does not change it. Use locus_doctor for pass/warn/fail "
+            "checks, locus_kg_stats for graph counts alone, or locus_session_start when "
+            "you also want the hot-context text."
         ),
         "input_schema": {
             "type": "object",

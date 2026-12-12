@@ -133,6 +133,13 @@ def main() -> None:
     p_explain.add_argument("chunk_id")
     p_explain.add_argument("--query", default=None)
 
+    p_demo = sub.add_parser("demo", help="Try Locus on a sample folder: four worked examples")
+    p_demo.add_argument("--dir", default=None, metavar="PATH",
+                        help="Folder to create for the sample notes and their index (default ./locus-demo). "
+                             "The demo never touches --store")
+    p_demo.add_argument("--reset", action="store_true",
+                        help="Put the sample notes back as shipped (notes you added are removed) and rebuild the index")
+
     sub.add_parser("status",        help="Show corpus/KG/bulletin stats")
     sub.add_parser("session-start", help="Warm context open")
     sub.add_parser("wrap-up",       help="Session close + bulletin tick")
@@ -362,6 +369,10 @@ def main() -> None:
         parser.print_help()
         return
 
+    if args.cmd == "demo":
+        from .demo import DEFAULT_DIR, run_cli
+        sys.exit(run_cli(args.dir or DEFAULT_DIR, reset=args.reset))
+
     from .core import LocusEngine
     chunking = None
     if args.cmd == "index":
@@ -372,7 +383,8 @@ def main() -> None:
             from .memory.chunker import normalize_chunking
             from .memory.corpus import Corpus
             # Start from the store's current settings, then apply the flags.
-            current = Corpus(Path(args.store) / "corpus").chunking
+            from .core import expand_home
+            current = Corpus(expand_home(args.store) / "corpus").chunking
             chunking = normalize_chunking({**current, **opts})
     follow = None
     if args.cmd == "index" and args.follow_symlinks:

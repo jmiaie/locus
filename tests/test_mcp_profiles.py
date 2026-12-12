@@ -197,6 +197,122 @@ def test_call_hidden_tool_in_core_returns_clear_error(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# store_path: the per-call store override
+# ---------------------------------------------------------------------------
+
+def test_no_tool_schema_advertises_a_store_path_default():
+    # A listed default is sent back by schema-filling clients and copied by
+    # small models, which sends the call to "./.locus" instead of --store.
+    for name, spec in TOOLS.items():
+        store_path = spec["input_schema"].get("properties", {}).get("store_path")
+        if store_path is not None and name != "locus_restore":
+            # locus_restore names a destination and keeps its own default.
+            assert "default" not in store_path, name
+
+
+def test_core_profile_does_not_list_store_path():
+    for tool in _list_tools("core")["tools"]:
+        assert "store_path" not in tool["inputSchema"].get("properties", {}), tool["name"]
+    # The other schema fields are untouched, and TOOLS itself is not mutated.
+    retrieve = next(t for t in _list_tools("core")["tools"] if t["name"] == "locus_retrieve")
+    assert retrieve["inputSchema"]["required"] == ["query"]
+    assert "query" in retrieve["inputSchema"]["properties"]
+    assert "store_path" in TOOLS["locus_retrieve"]["input_schema"]["properties"]
+
+
+@pytest.mark.parametrize("profile", ["full", None])
+def test_full_profile_and_library_use_still_list_store_path(profile):
+    listed = {t["name"]: t for t in _list_tools(profile)["tools"]}
+    store_path = listed["locus_retrieve"]["inputSchema"]["properties"]["store_path"]
+    assert store_path["type"] == "string"
+    assert "default" not in store_path
+
+
+def test_empty_store_path_means_the_server_store(tmp_path, monkeypatch):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "keys.md").write_text("# Keys\n\nAPI keys are rotated every 45 days.\n")
+    engine = LocusEngine(store_path=tmp_path / "store")
+    engine.index(notes)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    for value in ("", "   "):
+        result = _call_tool("locus_status", {"store_path": value}, engine=engine, profile="core")
+        assert "error" not in result
+        assert result == _call_tool("locus_status", {}, engine=engine, profile="core")
+    # No store was created in the working directory.
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_explicit_store_path_is_still_accepted_in_core(tmp_path):
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "keys.md").write_text("# Keys\n\nAPI keys are rotated every 45 days.\n")
+    served = LocusEngine(store_path=tmp_path / "served")
+    other = LocusEngine(store_path=tmp_path / "other")
+    other.index(notes)
+    by_default = _call_tool("locus_status", {}, engine=served, profile="core")
+    by_path = _call_tool(
+        "locus_status", {"store_path": str(tmp_path / "other")}, engine=served, profile="core")
+    assert "error" not in by_path
+    assert by_default["corpus"]["doc_count"] == 0
+    assert by_path["corpus"]["doc_count"] == 1
+
+
+def test_required_store_path_is_never_hidden():
+    from locus.mcp.server import _without_store_path
+
+    schema = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "store_path": {"type": "string"}},
+        "required": ["name", "store_path"],
+    }
+    assert _without_store_path(schema) is schema
+    optional = {**schema, "required": ["name"]}
+    assert "store_path" not in _without_store_path(optional)["properties"]
+    assert "store_path" in optional["properties"]  # the input is not mutated
+
+
+@pytest.mark.parametrize("profile", ["core", "full"])
+def test_client_that_fills_schema_defaults_reaches_the_server_store(
+    tmp_path, monkeypatch, profile
+):
+    # What a bridge such as mcpo does: every listed default is sent with the call.
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "keys.md").write_text("# Keys\n\nAPI keys are rotated every 45 days.\n")
+    engine = LocusEngine(store_path=tmp_path / "store")
+    engine.index(notes)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    listed = {t["name"]: t["inputSchema"] for t in _list_tools(profile)["tools"]}
+
+    def call(name, **args):
+        filled = {
+            key: prop["default"]
+            for key, prop in listed[name].get("properties", {}).items()
+            if "default" in prop
+        }
+        assert "store_path" not in filled
+        return _call_tool(name, {**filled, **args}, engine=engine, profile=profile)
+
+    assert call("locus_status")["corpus"]["doc_count"] == 1
+    hits = call("locus_retrieve", query="how often are API keys rotated")
+    assert hits["results"] and hits["results"][0]["doc_path"].endswith("keys.md")
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_status_description_says_what_it_counts():
+    # After store_path left the core listing, Llama 3.2 3B stopped calling locus_status
+    # for "how many documents" while its description only said "Full status: corpus, ...".
+    description = TOOLS["locus_status"]["description"]
+    assert "documents" in description
+    assert "chunks" in description
+
+
+# ---------------------------------------------------------------------------
 # stdio transport (subprocess)
 # ---------------------------------------------------------------------------
 

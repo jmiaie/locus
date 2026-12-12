@@ -13,7 +13,7 @@ Zero runtime dependencies: no LLM, no GPU, no vector database.
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-blueviolet?logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus)
 [![Python versions](https://img.shields.io/pypi/pyversions/locus-rag)](https://pypi.org/project/locus-rag/)
 [![CI](https://github.com/jmiaie/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/jmiaie/locus/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.4.0-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.4.1-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](https://github.com/jmiaie/locus/blob/main/pyproject.toml)
 [![48 MCP Tools](https://img.shields.io/badge/MCP%20tools-48-blueviolet)](https://github.com/jmiaie/locus/blob/main/docs/tools.md)
 
@@ -89,6 +89,8 @@ JWT tokens are validated on every request by the gateway.
 ```
 
 You should see `auth.md` and `via=bm25`. `1.4692` is FTS5's score for this three-note corpus (SQLite 3.45). The corpus is three notes on purpose: with one note, BM25 IDF collapses, so the note is still the hit but its score is tiny (the CLI prints a score such as `0.000003`).
+
+**No notes at hand?** `locus demo` creates a sample folder of 14 notes and walks through four questions: why a result matched, what was in force on a date, following a reference from one note to another, and narrowing to one kind of document. It writes only inside `./locus-demo`. The command arrived in release 1.4.1. With [uv](https://docs.astral.sh/uv/) and nothing installed: `uvx locus-rag@latest demo`. Guide: [four worked examples](https://github.com/jmiaie/locus/blob/main/docs/demo.md). Or try the same examples in a browser, with nothing to install: [Locus demo on Hugging Face](https://huggingface.co/spaces/jmiaie/locus-demo).
 
 Python:
 
@@ -167,6 +169,8 @@ These forms were checked against each vendor's documentation on 2026-12-11. If a
 </details>
 
 **Tool profile.** The server starts with the `core` profile: 8 core tools to index, search, read and explain. Add `--profile full` to the server command (or set `LOCUS_MCP_PROFILE=full`) for all 48 MCP tools. See [MCP tools](#mcp-tools).
+
+**Local models.** llama.cpp, LM Studio, Jan, Open WebUI and Ollama: setup, what was run and how small models did with the core tools are in [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md). On 1.4.0, start the server from the folder that holds `.locus`; that page explains why. Release 1.4.1 removed the cause; if `uvx` already downloaded 1.4.0, run `uvx locus-rag@latest mcp ...` once or pin `locus-rag@1.4.1`.
 
 **Without `uvx`.** After `pip install locus-rag`, the same server is `locus mcp --store /path/to/.locus`, or `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Each tool call uses that store unless it passes its own `store_path`.
 

@@ -6,14 +6,14 @@ Both libraries are by Micap AI. They share a local-first stance (SQLite, no requ
 
 - **Use Locus** when you have documents (notes, specs, RFIs, or other markdown) and you need retrieval you can explain.
 - **Use OMPA** when an AI agent needs a citable memory that survives sessions: a markdown vault, a palace, and an optional audit trail.
-- **Use both** when an agent must remember decisions *and* search a document corpus. [Cortex](https://github.com/jmiaie/cortex-core) sits in front: it routes a query to memory and search backends, escalates when it is unsure, and fuses their answers. CognitionOS is a private, compliance-oriented layer on top of both and is not a public install.
+- **Use both** when an agent must remember decisions *and* search a document corpus. [Cortex](https://github.com/jmiaie/cortex-core) sits in front: it routes a query to memory and search backends, escalates when it is unsure, and fuses their answers.
 
 ## Side by side
 
 | | Locus | OMPA |
 | --- | --- | --- |
 | Job | Explainable retrieval over your files | Persistent agent memory (write path + search) |
-| Package | `pip install locus-rag` (this repo, 1.4.0) | `pip install ompa` |
+| Package | `pip install locus-rag` (this repo, 1.4.1) | `pip install ompa` |
 | Requires | Python 3.11+, zero runtime dependencies | Python 3.10+, Typer / Rich / python-frontmatter; optional `ompa[semantic]` for local embeddings |
 | You point it at | A folder of documents (Markdown, text, HTML, RST, AsciiDoc and code by default; `--pattern '**/*.md'` for Markdown only) | A vault (`ompa init`) |
 | Typical commands | `locus index ./notes` then `locus retrieve "…"` | `ompa init`, `ompa write-note`, `ompa search`, `ompa session-start` |

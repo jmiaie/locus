@@ -81,7 +81,7 @@ logger = logging.getLogger(__name__)
 
 _UNSET = object()
 
-__version__ = "1.4.0"
+__version__ = "1.4.1"
 
 # Fixed weights appended after intent weights: [structural, recency]
 _STRUCTURAL_WEIGHT  = 1.0
@@ -118,6 +118,15 @@ def _today():
 def _default_mode() -> str:
     env = os.environ.get("LOCUS_RETRIEVAL_MODE", "").strip().lower()
     return env if env in RETRIEVAL_MODES else DEFAULT_RETRIEVAL_MODE
+
+
+def expand_home(path: str | os.PathLike) -> Path:
+    """Expand a leading ``~`` the way a shell would.
+
+    Works on the string, so an explicit relative path such as ``./~/.locus``
+    keeps naming a folder called ``~`` (``Path`` would drop the ``./`` first).
+    """
+    return Path(os.path.expanduser(os.fspath(path)))
 
 
 class LocusEngine:
@@ -177,8 +186,8 @@ class LocusEngine:
         leaves the stored tree alone and keeps flat BM25 as the retrieve
         default. See :mod:`locus.retrieval.toc`.
         """
-        # A leading ~ is expanded here: Windows cmd and older PowerShell pass it through literally.
-        self.store_path = Path(store_path).expanduser()
+        # A leading ~ is expanded here: Windows cmd, older PowerShell and MCP client configs pass it through literally.
+        self.store_path = expand_home(store_path)
         self.store_path.mkdir(parents=True, exist_ok=True)
         mode = retrieval_mode or _default_mode()
         if mode not in RETRIEVAL_MODES:
@@ -286,7 +295,7 @@ class LocusEngine:
         never touched.  Returns counts of files, chunks added and KG triples
         extracted in this call.
         """
-        path = Path(path).expanduser()
+        path = expand_home(path)
         self._fire("pre_index", path=str(path), pattern=pattern)
         if path.is_file():
             from .memory.formats import is_binary
@@ -1279,7 +1288,7 @@ class LocusEngine:
         Returns counts/lists of new, changed, deleted, and unchanged files
         without modifying the corpus.
         """
-        return self._diff.diff(Path(path).expanduser(), pattern=pattern)
+        return self._diff.diff(expand_home(path), pattern=pattern)
 
     # ------------------------------------------------------------------
     # Annotations & feedback

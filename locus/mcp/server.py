@@ -94,14 +94,30 @@ def _list_tools(profile: str | None = None) -> dict:
         if profile == "core" and name == "locus_status":
             description += _more_tools_note()
         annotations = dict(TOOL_ANNOTATIONS[name])
+        schema = spec["input_schema"]
+        if profile == "core":
+            schema = _without_store_path(schema)
         tools.append({
             "name": name,
             "title": annotations["title"],
             "description": description,
-            "inputSchema": spec["input_schema"],
+            "inputSchema": schema,
             "annotations": annotations,
         })
     return {"tools": tools}
+
+
+def _without_store_path(schema: dict) -> dict:
+    """Core-profile view of a tool schema: the per-call store override is not listed.
+
+    The core profile serves one store, the one the server was started with.
+    Listing ``store_path`` invited small models to fill it in, which sent the
+    call to another (usually empty) store.  The argument is still accepted.
+    """
+    props = schema.get("properties", {})
+    if "store_path" not in props or "store_path" in schema.get("required", []):
+        return schema
+    return {**schema, "properties": {k: v for k, v in props.items() if k != "store_path"}}
 
 
 def _hidden_tool_error(name: str, profile: str) -> dict:
@@ -134,8 +150,11 @@ def _resolve_engine(arguments: dict, engine: LocusEngine | None) -> LocusEngine 
     An explicit ``store_path`` argument wins; otherwise the engine the
     transport was started with (``engine``), else the --store default.
     """
-    if "store_path" in arguments and arguments["store_path"] is not None:
-        store_path = str(arguments["store_path"])
+    store_path = arguments.get("store_path")
+    if isinstance(store_path, str) and not store_path.strip():
+        store_path = None  # an empty string means "not set", not "the working directory"
+    if store_path is not None:
+        store_path = str(store_path)
         if _has_traversal(store_path):
             return {"error": "Invalid store_path"}
         return _get_engine(store_path)
