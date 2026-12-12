@@ -276,6 +276,14 @@ def test_client_that_fills_schema_defaults_reaches_the_server_store(
     assert list(elsewhere.iterdir()) == []
 
 
+def test_status_description_says_what_it_counts():
+    # After store_path left the core listing, Llama 3.2 3B stopped calling locus_status
+    # for "how many documents" while its description only said "Full status: corpus, ...".
+    description = TOOLS["locus_status"]["description"]
+    assert "documents" in description
+    assert "chunks" in description
+
+
 # ---------------------------------------------------------------------------
 # stdio transport (subprocess)
 # ---------------------------------------------------------------------------

@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- MCP: `locus_status` describes what it counts ("Status of the store: how many documents and chunks are indexed, ..."). With the old description ("Full status: corpus, KG, ...") and no `store_path` listed, Llama 3.2 3B did not call it for "how many documents" (0 of 6 runs); with the new one it did in 15 of 15. Measured in `benchmarks/published/2026-12-12-after-the-fix/`.
+- Docs only: the local models page records why no setting brings back the 1.4.0 tool list ("Why there is no switch for the old tool list" in `docs/local-models.md`): the old list did better only with the folder workaround, and turned on without it the empty-store bug returns.
+
 ---
 
 ## [1.4.1] - 2026-12-12
