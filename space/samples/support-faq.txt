@@ -1,0 +1,13 @@
+Bramblewood Bikes support FAQ (made up for the Locus demo)
+
+Q: My e-bike battery will not charge. What should I do?
+A: Check that the charger light is green. If the battery shows a blinking red light, stop using it and see the battery notice in the release notes for firmware 2.3 (ticket TKT-118).
+
+Q: Can I ride in the rain?
+A: Yes. All our frames are sealed. Dry the chain afterwards and oil it once a week in wet weather.
+
+Q: How often should I service my bike?
+A: Every 1,000 kilometres or every six months, whichever comes first. The first service is free.
+
+Q: Who do I contact about a damaged delivery?
+A: Write to the made-up address support@bramblewood.example within 48 hours, with photos.

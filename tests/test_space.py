@@ -97,8 +97,9 @@ def test_buttons_are_private_and_only_the_three_agent_tools_are_public(app):
 def test_page_is_not_server_side_rendered_and_serves_mcp():
     # On a Space, Gradio's server-side rendering gave a blank page; see space/DEPLOY.md.
     source = (Path(__file__).resolve().parent.parent / "space" / "app.py").read_text(encoding="utf-8")
-    launch = re.search(r"app\.launch\((.*)\)", source).group(1)
+    launch = re.search(r"app\.launch\((.*?)\n?\s*\)\s*$", source, re.S).group(1)
     assert "ssr_mode=False" in launch and "mcp_server=True" in launch and "max_file_size" in launch
+    assert "allowed_paths=[str(SAMPLES_DIR)]" in launch  # only the sample files are served for download
 
 
 def test_mcp_search_returns_json_with_the_reason_for_each_hit(app):
@@ -224,3 +225,35 @@ def test_a_document_locus_cannot_index_is_refused_and_leaves_the_sandbox_working
     assert docs == ["good.md"]
     assert json.loads(app.search_sandbox(s, "tangerine"))["results"]
     app.delete_sandbox(s)
+
+
+def test_sample_files_load_into_the_visitors_own_sandbox_and_answer_the_suggested_questions(app):
+    names = sorted(p.name for p in app.SAMPLES_DIR.iterdir())
+    assert names == ["release-notes.html", "returns-policy.md", "setup-guide.rst", "support-faq.txt"]
+    assert sum((app.SAMPLES_DIR / n).stat().st_size for n in names) < app.MAX_BOX_BYTES
+    session, out = app.load_samples(None)
+    path = app.Path(session["path"])
+    assert path.parent == app.BOX_BASE and sorted(p.name for p in app._box_docs(path)) == names
+    expected = ["returns-policy.md", "setup-guide.rst", "release-notes.html"]
+    for i, want in enumerate(expected):
+        question, follow = app.ask_sample(i)
+        session, found = app.search_own(session, question, follow)
+        assert f"**1. `{want}`" in found, (question, found[:400])
+    other, nothing = app.search_own(None, "return a bike", False)
+    assert other is None and "Add a file first" in nothing  # another visitor sees none of it
+    session, out = app.load_samples(session)  # loading twice replaces, it does not duplicate
+    assert len(app._box_docs(path)) == 4
+    app.delete_own(session)
+    assert not path.exists()
+
+
+def test_start_sandbox_can_preload_the_samples(app):
+    plain = json.loads(app.start_sandbox())
+    assert plain["documents"] == []
+    full = json.loads(app.start_sandbox(with_samples=True))
+    assert len(full["documents"]) == 4 and full["sandbox_id"] != plain["sandbox_id"]
+    found = json.loads(app.search_sandbox(full["sandbox_id"], "battery blinking red light", follow_ids=True))
+    assert found["results"][0]["path"] == "release-notes.html"
+    assert any("TKT-118" in q for q in found["read_loop_searches"])
+    for sid in (plain["sandbox_id"], full["sandbox_id"]):
+        app.delete_sandbox(sid)

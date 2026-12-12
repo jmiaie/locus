@@ -1,6 +1,6 @@
 # Publishing the Locus browser demo
 
-This folder is a complete Hugging Face Space: `README.md` (the Space card and its settings), `app.py` and `requirements.txt`. Nothing in the repository publishes it. Publishing is a manual step.
+This folder is a complete Hugging Face Space: `README.md` (the Space card and its settings), `app.py`, `requirements.txt` and the `samples/` folder (the files for "Use sample files"). Nothing in the repository publishes it. Publishing is a manual step.
 
 ## What it needs
 
@@ -11,7 +11,7 @@ This folder is a complete Hugging Face Space: `README.md` (the Space card and it
 ## Steps
 
 1. Create a Space named for example `locus-demo`, SDK Gradio, hardware CPU basic. Create it private first if you want to look before others can.
-2. Upload the three files `README.md`, `app.py` and `requirements.txt` from this folder to the root of the Space. `DEPLOY.md` is not needed there.
+2. Upload `README.md`, `app.py`, `requirements.txt` and the `samples/` folder from this folder to the root of the Space. `DEPLOY.md` is not needed there.
 3. Wait for the build. The Space installs Locus from the line in `requirements.txt`.
 4. Open the Space, click each of the four example buttons and compare with `docs/demo.md`.
 5. When it looks right, switch the Space to public and add its link to the README.
@@ -59,6 +59,12 @@ How uploads are kept apart and removed:
 - Between choosing a file and pressing "Index my files", Gradio holds its copy of the upload in its cache and serves it at a `/gradio_api/file=` address that only that browser is shown. Indexing deletes that copy; an upload never indexed is removed by `delete_cache` within about 35 minutes.
 
 Tested on 2026-12-12. On a development machine: two MCP client sessions passed 21 of 21 checks (separate sandboxes, bad ids refused, PDF and oversize refused, the unindexable file refused with the sandbox left working, delete), and `pytest tests/` passed (681). On the public Space, in a browser without a sign-in: a Markdown file uploaded on the "Your own files" tab was indexed, a search returned its passage with the matched words, Delete removed it, and a search after that said the sandbox was empty. Not tested: live MCP calls from an outside client, many visitors at once, and the free tier's disk under 60 full sandboxes.
+
+## Sample files
+
+"Use sample files" on the "Your own files" tab, and `start_sandbox(with_samples=true)` over MCP, put four short invented documents from `samples/` into the visitor's or agent's own sandbox: a returns policy (Markdown with frontmatter), a support FAQ (plain text), a setup guide (reStructuredText) and firmware release notes (HTML), about a made-up bike shop. Three suggested-question buttons fill in a question and run it; the third turns on the read loop, which follows ticket `TKT-118` from the FAQ to the release notes. The same files can be downloaded from links on the tab. Why: on 2026-12-12 the maintainer asked for a way to try the upload tab without files to hand, kept separate from the 14 search notes, with a way to download them so a visitor can see what was indexed and try uploading them. The samples go through the same `_store` as an upload, so they count against the same limits and are deleted the same way; loading them twice replaces them. They are invented and mention no real company, person or address (the support address is on `.example`). Only the `samples/` folder is served for download (`launch(allowed_paths=...)`); it holds nothing else.
+
+Tested on 2026-12-12 on a development machine: `pytest tests/test_space.py` (15 passed), and an MCP client checked that `start_sandbox(with_samples=true)` returns the four names, that "how long do I have to return a bike" ranks the returns policy first and that the read loop searches `TKT-118` (25 of 25 checks in all). The download links answered 200, and a file outside `samples/` (`app.py`) answered 403.
 
 ## If the page comes up blank
 

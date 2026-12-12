@@ -312,6 +312,18 @@ CONFIDENTIAL = (
 )
 
 
+SAMPLES_DIR = Path(__file__).resolve().parent / "samples"  # invented files for people with none to hand
+SAMPLE_QUESTIONS = (
+    ("How long do I have to return a bike?", False),
+    ("What torque for the stem bolts?", False),
+    ("The battery shows a blinking red light", True),  # the read loop follows TKT-118 to the release notes
+)
+
+
+def _sample_items() -> list[tuple[str, bytes]]:
+    return [(p.name, p.read_bytes()) for p in sorted(SAMPLES_DIR.iterdir()) if p.suffix in UPLOAD_TYPES]
+
+
 class BoxBusy(Exception):
     """Every sandbox slot is in recent use."""
 
@@ -498,6 +510,25 @@ def upload_files(session, files):
     return session, f"Indexed {names}. Now ask a question about them.\n\n{_doc_list(path)}"
 
 
+def load_samples(session):
+    """Copy the invented sample files into this visitor's own sandbox, under the same rules as an upload."""
+    try:
+        session, path = _box_open(session, create=True)
+        with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
+            added = _store(path, _sample_items())
+    except BoxBusy:
+        return session, BOX_BUSY
+    except Refused as exc:
+        return session, f"Not added: {_plain(str(exc))}"
+    names = ", ".join(f"`{_plain(n)}`" for n in added)
+    return session, f"Added the sample files {names}. Try one of the questions below.\n\n{_doc_list(path)}"
+
+
+def ask_sample(i: int):
+    question, follow = SAMPLE_QUESTIONS[i]
+    return question, follow
+
+
 def search_own(session, question, read):
     question = " ".join((question or "").split())[:MAX_QUERY]
     if not question:
@@ -532,19 +563,31 @@ def _box_for(sandbox_id: str | None) -> tuple[str, Path]:
     return sid, path
 
 
-def start_sandbox() -> str:
+def start_sandbox(with_samples: bool = False) -> str:
     """Start a private, throwaway sandbox for your own documents, and return its sandbox_id. Pass the id to add_document, search_sandbox, list_sandbox_documents and delete_sandbox. Nobody else can see it. It takes up to 10 text documents (Markdown, plain text, reStructuredText, AsciiDoc or HTML; not PDF), 200,000 bytes each and 1,000,000 in all, and is deleted about 30 minutes after its last use or at once with delete_sandbox. This is a public demo on Hugging Face's servers: do not add confidential or personal documents.
 
+    Args:
+        with_samples: If true, the sandbox starts with four short invented documents about a made-up bike shop (a returns policy, a support FAQ, a setup guide and firmware release notes), so you can try search_sandbox at once, for example with "how long do I have to return a bike".
+
     Returns:
-        JSON with "sandbox_id" and the limits.
+        JSON with "sandbox_id", the limits, and "documents" (the sample names, or an empty list).
     """
     try:
         path = _new_box()
     except BoxBusy:
         raise gr.Error(BOX_BUSY) from None
+    added: list[str] = []
+    if with_samples:
+        try:
+            added = _store(path, _sample_items())
+        except Refused as exc:
+            with _box_lock:
+                _box_remove(path)
+            raise gr.Error(str(exc)) from None
     return json.dumps(
         {
             "sandbox_id": path.name[len(BOX_PREFIX) :],
+            "documents": added,
             "limits": {
                 "deleted_after_idle_minutes": BOX_TTL // 60,
                 "max_documents": MAX_FILES,
@@ -727,8 +770,18 @@ def build() -> gr.Blocks:
                 uploads = gr.File(
                     label="Text files", file_count="multiple", file_types=list(UPLOAD_TYPES), type="filepath"
                 )
-                upload_btn = gr.Button("Index my files", variant="primary")
+                with gr.Row():
+                    upload_btn = gr.Button("Index my files", variant="primary")
+                    samples_btn = gr.Button("Use sample files")
+                gr.Markdown(
+                    "No files to hand? **Use sample files** adds four short invented documents about a made-up "
+                    "bike shop to your sandbox: a returns policy (Markdown), a support FAQ (plain text), a setup "
+                    "guide (reStructuredText) and firmware release notes (HTML). Download them: "
+                    + " · ".join(f"[{p.name}](/gradio_api/file={p})" for p in sorted(SAMPLES_DIR.iterdir()))
+                )
                 upload_out = gr.Markdown()
+                with gr.Row():
+                    sample_qs = [gr.Button(q, size="sm") for q, _ in SAMPLE_QUESTIONS]
                 own_question = gr.Textbox(label="Ask your files", max_length=MAX_QUERY)
                 own_read = gr.Checkbox(label="Follow IDs found in the top results (read loop)", value=False)
                 own_btn = gr.Button("Search my files")
@@ -751,6 +804,11 @@ def build() -> gr.Blocks:
 
         own = gr.State(None, time_to_live=BOX_TTL, delete_callback=_box_drop)
         upload_btn.click(upload_files, [own, uploads], [own, upload_out], **quiet)
+        samples_btn.click(load_samples, [own], [own, upload_out], **quiet)
+        for i, button in enumerate(sample_qs):
+            button.click(lambda i=i: ask_sample(i), None, [own_question, own_read], **quiet).then(
+                search_own, [own, own_question, own_read], [own, own_results], **quiet
+            )
         own_btn.click(search_own, [own, own_question, own_read], [own, own_results], **quiet)
         own_question.submit(search_own, [own, own_question, own_read], [own, own_results], **quiet)
         delete_btn.click(delete_own, [own], [own, upload_out], **quiet)
@@ -770,4 +828,7 @@ if __name__ == "__main__":
     # A Space turns Gradio's server-side rendering on.  With it this page came up blank on the
     # Space (Gradio 6.33.0), so the page is rendered in the browser instead.
     # mcp_server=True serves the gr.api functions above as MCP tools at /gradio_api/mcp/.
-    app.launch(ssr_mode=False, mcp_server=True, max_file_size=f"{MAX_FILE_BYTES // 1000}kb")
+    # allowed_paths: the sample files are offered for download from where they sit.
+    app.launch(
+        ssr_mode=False, mcp_server=True, max_file_size=f"{MAX_FILE_BYTES // 1000}kb", allowed_paths=[str(SAMPLES_DIR)]
+    )
