@@ -299,7 +299,7 @@ TOOLS: dict[str, dict] = {
     # Corpus management
     # ------------------------------------------------------------------
     "locus_status": {
-        "description": "Full status: corpus, KG, bulletin, budget, resolver.",
+        "description": "Status of the store: how many documents and chunks are indexed, plus knowledge-graph, bulletin, budget and resolver counts. Takes no arguments.",
         "input_schema": {
             "type": "object",
             "properties": {"store_path": _STORE_PATH},

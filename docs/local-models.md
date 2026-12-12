@@ -29,7 +29,25 @@ To check a setup, ask for the number of indexed documents. An answer of 0 means 
 
 The workaround does not help when a model invents some other path. `"."` was seen a few times; it makes the server treat the working directory itself as a store, which reads as empty and leaves a few `.sqlite3` files and a `corpus` folder there.
 
-This page describes 1.4.0 as released. **Fixed in 1.4.1:** the core tool list no longer lists `store_path`, no tool advertises `".locus"` as its default, and an empty `store_path` is read as not set. The argument is still accepted, and `--profile full` still lists it. With that tool list and the README's command, Qwen2.5 3B passed 19 of 24 and sent no path argument in any run, against 7 of 24 on 1.4.0, and `mcpo` 0.0.22 started from another folder read the real store. Only that one model was run with that tool list, on an earlier build of the fix. So with 1.4.1 and the default `core` profile the workaround should not be needed for this issue; that rests on that one model and on `mcpo`. With `--profile full`, `store_path` is still listed (without a default) and was not tested with a model, so keep the workaround there. Keeping it does no harm. If `uvx` already downloaded 1.4.0, run the server once as `uvx locus-rag@latest mcp --store ...`, or pin it with `uvx locus-rag@1.4.1 mcp --store ...`; plain `uvx locus-rag` can keep using the copy it has.
+This page describes 1.4.0 as released. **Fixed in 1.4.1:** the core tool list no longer lists `store_path`, no tool advertises `".locus"` as its default, and an empty `store_path` is read as not set. The argument is still accepted, and `--profile full` still lists it. With that tool list and the README's command, Qwen2.5 3B passed 19 of 24 and sent no path argument in any run, against 7 of 24 on 1.4.0, and `mcpo` 0.0.22 started from another folder read the real store. All four models were run again with it later, and none sent `store_path` in any run; see [After the fix](#after-the-fix-141-and-later). So with 1.4.1 and the default `core` profile the workaround is not needed for this issue, though Llama 3.2 3B did a little better with it on 1.4.0. With `--profile full`, `store_path` is still listed (without a default) and was not tested with a model, so keep the workaround there. Keeping it does no harm. If `uvx` already downloaded 1.4.0, run the server once as `uvx locus-rag@latest mcp --store ...`, or pin it with `uvx locus-rag@1.4.1 mcp --store ...`; plain `uvx locus-rag` can keep using the copy it has.
+
+## After the fix (1.4.1 and later)
+
+The same test was run again on `main` after the fix, with the README's command and no folder setup, on 2026-12-11 and 12. The method, every transcript and the test builds are in [`benchmarks/published/2026-12-12-after-the-fix/`](https://github.com/jmiaie/locus/blob/main/benchmarks/published/2026-12-12-after-the-fix/README.md). Passed runs:
+
+| Model | 1.4.0 with the folder workaround | 1.4.1, README command | next release (new `locus_status` description) |
+|---|---|---|---|
+| Qwen2.5 7B | 7/8 | 7/8 | not run |
+| Qwen2.5 3B | 15/24 | 19/24 | 18/24 |
+| Llama 3.2 3B | 30/48 | 21/48 | 26/48 |
+| Qwen2.5 1.5B | 7/24 | 6/24 | 7/24 |
+
+Rows with 48 runs used six seeds, rows with 24 runs three, and the 7B row one. Differences of 2 or 3 passes in 48 runs are about what changing the seed alone moves.
+
+- **Use the default.** Start the server with the README's command; no folder setup is needed. No model sent `store_path` in any of the 160 runs with the fix that loaded Locus.
+- **`locus_status` says what it counts after 1.4.1.** Its description in 1.4.0 and 1.4.1 is "Full status: corpus, KG, bulletin, budget, resolver." Once `store_path` was no longer listed, Llama 3.2 3B stopped calling it for "how many documents" (0 of 6 runs). With a description that names documents and chunks, it called it in all 15 runs tried.
+- **Llama 3.2 3B still did a little better on 1.4.0 with the folder workaround** (30 of 48 against 26). Test builds that list `store_path` again got 25 to 29 of 48, so none is in a release; the details are in the benchmark folder.
+- **A llama.cpp error with Llama 3.2 3B.** On the index task, `llama-server` sometimes rejected the request with "Unexpected empty grammar stack" (HTTP 500) before any tool ran: 2 of 6 runs with the fix, never with the 1.4.0 tool list (120 runs). The cause was not found. If you see it, send the request again.
 
 ## Setup
 
