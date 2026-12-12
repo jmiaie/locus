@@ -51,7 +51,11 @@ def test_read_loop_example_searches_for_the_runbook_id(engine):
     plain, read = demo.run_example(engine, follow)
     assert plain.steps == [] and not any(h.followup for h in plain.hits)
     assert any("RB-03" in step for step in read.steps)
-    assert [h.doc_path for h in read.hits if h.followup] == ["runbooks/rotate-api-keys.md"]
+    # The runbook is the first hit the follow-up search adds.  (Since the
+    # incident's title joined its first section, a deploy runbook chunk can
+    # follow it; the example's claim is about the first one.)
+    followups = [h.doc_path for h in read.hits if h.followup]
+    assert followups and followups[0] == "runbooks/rotate-api-keys.md"
 
 
 def test_environment_variables_do_not_change_the_examples(tmp_path, monkeypatch):

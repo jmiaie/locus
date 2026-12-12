@@ -64,19 +64,22 @@ def _hit_product(engine, chunks) -> str | None:
     return None
 
 
-def test_lookalike_sections_default_misses_and_options_hit(tmp_path):
+def test_lookalike_sections_default_and_options_hit(tmp_path):
     docs = _lookalike_tree(tmp_path / "docs")
     query = "linux license key"
 
+    # Default index: "# Catalog" and "## Linux" have no text of their own, so
+    # they are joined to the Installation section instead of becoming empty
+    # chunks.  The product name is then in the chunk and flat BM25 finds it.
+    # Before 2026-12-12 the default ranked a distractor first (R@1 0.0).
     plain = LocusEngine(store_path=tmp_path / "plain")
     plain.index(docs)
     base = plain.retrieve(query, limit=5)
     assert base
     assert all(c.provenance == "bm25" for c in base)
-    # The product name is not in any chunk body, so flat BM25 ties on
-    # "license"/"key" and returns the earliest files.
-    assert _hit_product(plain, base) != "Linux"
-    assert not any("Linux" in (plain.corpus.get_chunk(c.chunk_id).content) for c in base)
+    assert base[0].doc_path.endswith("part-09.md")
+    assert "KEY-009" in base[0].content
+    assert base[0].content.startswith("Catalog\n\nLinux\n\nInstallation")
 
     # Indexing the tree does not change flat BM25.
     tree = LocusEngine(store_path=tmp_path / "tree")
@@ -90,13 +93,11 @@ def test_lookalike_sections_default_misses_and_options_hit(tmp_path):
     assert constrained[0].provenance == "toc"
     assert constrained[0].doc_path.endswith("part-09.md")
     assert "KEY-009" in constrained[0].content
-    assert "Linux" not in constrained[0].content
 
     ctx = LocusEngine(store_path=tmp_path / "ctx", contextual=True)
     ctx.index(docs)
     hit = ctx.retrieve(query, limit=5)
     assert hit[0].doc_path.endswith("part-09.md")
-    assert "Linux" not in hit[0].content
     stored = ctx.corpus.get_chunk(hit[0].chunk_id)
     assert "Linux" in stored.metadata["context"]
     assert stored.content == hit[0].content

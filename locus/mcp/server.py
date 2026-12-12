@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..core import LocusEngine, __version__
+from ..core import LocusEngine, __version__, expand_home
 from ..hints import EMPTY_STORE_MCP, index_hint, report_score, store_is_empty
 from .tools import (
     CORE_TOOLS,
@@ -135,7 +135,11 @@ def _hidden_tool_error(name: str, profile: str) -> dict:
 def _tool_response(result: dict) -> dict:
     """Wrap a tool result as MCP tools/call content."""
     response = {"content": [{"type": "text", "text": json.dumps(result, indent=2)}]}
-    if isinstance(result, dict) and "profile" in result and result.get("tool") and result.get("error"):
+    # Every tool reports a failure as a top-level "error" key.  Flag it as an
+    # MCP tool error too, so a client or agent that checks isError sees it.
+    # Before, only the profile refusal set the flag (2026-12-11 smoke test:
+    # 4 of 5 error replies came back looking like successes).
+    if isinstance(result, dict) and result.get("error"):
         response["isError"] = True
     return response
 
@@ -203,6 +207,11 @@ def _call_tool(
             if "toc" in arguments:
                 engine.set_index_options(toc=bool(arguments["toc"]))
             pattern = arguments.get("pattern") or None
+            target = expand_home(arguments["path"])
+            if not target.exists():
+                # A missing path used to come back as a success ("files": 1 was
+                # the store's document count) with only a hint.
+                return {"error": f"Path not found: {target}", "files": 0, "chunks": 0, "triples": 0}
             result = engine.index(arguments["path"], pattern=pattern)
             hint = index_hint(engine, arguments["path"], pattern, result, mcp=True)
             if hint:
@@ -530,7 +539,10 @@ def _call_tool(
         return {"error": f"Missing required argument: {e}"}
     except Exception as e:
         logger.exception("Tool %s failed", name)
-        return {"error": type(e).__name__}
+        # The message says what was wrong (for example which values a field
+        # takes); the bare exception name alone ("ValueError") did not.
+        detail = str(e).strip()
+        return {"error": f"{type(e).__name__}: {detail}" if detail else type(e).__name__}
 
 
 def _restore(arguments: dict) -> dict:
