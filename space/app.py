@@ -715,7 +715,8 @@ OUTRO = (
 This page is also an MCP server, at `https://jmiaie-locus-demo.hf.space/gradio_api/mcp/` (streamable
 HTTP). Three read-only tools search the same 14 notes: `search_notes`, `list_notes` and `read_note`.
 Five more give an agent a private sandbox for documents of its own: `start_sandbox` returns an id,
-and `add_document`, `search_sandbox`, `list_sandbox_documents` and `delete_sandbox` take it. A
+and `add_document`, `search_sandbox`, `list_sandbox_documents` and `delete_sandbox` take it.
+`start_sandbox(with_samples=true)` starts it with the four sample files from the "Your own files" tab. A
 sandbox has the same limits as the "Your own files" tab. On the Space the tool names start with
 `locus_demo_`. For Claude Code:
 
