@@ -25,7 +25,9 @@ index. This is a public server, so the page says not to upload anything
 confidential. So that one caller cannot take every slot, a visitor (told
 apart by a salted hash of their IP address, never the address itself) holds
 at most 5 sandboxes at once, browser and MCP together; starting a sixth
-removes that visitor's oldest. ``LOCUS_DEMO_PER_VISITOR`` changes the number
+removes that visitor's oldest, unless every one of the five was used in the
+last 30 seconds (``LOCUS_DEMO_OWN_GRACE``), in which case the sixth is
+refused. ``LOCUS_DEMO_PER_VISITOR`` changes the number
 (0 turns the limit off).
 
 The examples are ``locus.demo.EXAMPLES``, the same four the terminal demo
@@ -304,6 +306,9 @@ BOX_SWEEP_EVERY = 5 * 60  # seconds between sweeps
 MAX_BOXES = 60  # beyond this an idle sandbox makes room; if none is idle, new visitors wait
 BOX_BUSY_GRACE = 5 * 60  # a sandbox used this recently is never removed to make room
 PER_VISITOR = int(os.environ.get("LOCUS_DEMO_PER_VISITOR", "5"))  # live sandboxes per visitor; 0 = no limit
+# A visitor's own sandbox used this recently is not replaced by their next one, so a sandbox that is
+# still being set up or searched is never removed from under the call that uses it.
+OWN_GRACE = int(os.environ.get("LOCUS_DEMO_OWN_GRACE", "30"))  # seconds
 MAX_FILES = 10  # documents per sandbox
 MAX_FILE_BYTES = 200_000  # per document
 MAX_BOX_BYTES = 1_000_000  # all documents in one sandbox
@@ -315,6 +320,10 @@ _SALT = os.urandom(16)  # per process, so the visitor keys below mean nothing ou
 _owners: dict[str, str] = {}  # sandbox folder name -> visitor key
 
 BOX_BUSY = "The demo is full right now: every sandbox is in use. Please try again in a few minutes."
+VISITOR_FULL = (
+    f"You already have {PER_VISITOR} sandboxes, all used in the last {OWN_GRACE} seconds. "
+    "Wait a little and try again, or delete one you no longer need."
+)
 NO_BOX = (
     "No live sandbox has that id. Sandboxes are deleted about 30 minutes after their last use, "
     "when the same caller starts more than 5, and all of them when the server restarts. "
@@ -446,9 +455,11 @@ def _new_box(owner: str | None = None) -> Path:
             for p in list(mine):
                 if len(mine) < PER_VISITOR:
                     break
-                if _box_retire(p):
+                if _box_retire(p, idle_for=OWN_GRACE):
                     mine.remove(p)
                     boxes.remove(p)
+            if len(mine) >= PER_VISITOR:  # all in use: refuse rather than go over the limit
+                raise BoxBusy(VISITOR_FULL)
         if len(boxes) >= MAX_BOXES:
             for p in boxes:  # the least recently used one that has been idle long enough
                 if _box_retire(p, idle_for=BOX_BUSY_GRACE):
@@ -585,8 +596,8 @@ def upload_files(session, files, request: gr.Request = None):
         session, path = _box_open(session, create=True, owner=_owner(request))
         with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
             added = _store(path, items)
-    except BoxBusy:
-        return session, BOX_BUSY
+    except BoxBusy as exc:
+        return session, str(exc) or BOX_BUSY
     except Refused as exc:
         return session, f"Not added: {_plain(str(exc))}"
     names = ", ".join(f"`{_plain(n)}`" for n in added)
@@ -599,8 +610,8 @@ def load_samples(session, request: gr.Request = None):
         session, path = _box_open(session, create=True, owner=_owner(request))
         with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
             added = _store(path, _sample_items())
-    except BoxBusy:
-        return session, BOX_BUSY
+    except BoxBusy as exc:
+        return session, str(exc) or BOX_BUSY
     except Refused as exc:
         return session, f"Not added: {_plain(str(exc))}"
     names = ", ".join(f"`{_plain(n)}`" for n in added)
@@ -657,8 +668,8 @@ def start_sandbox(with_samples: bool = False, request: gr.Request = None) -> str
     """
     try:
         path = _new_box(_owner(request))
-    except BoxBusy:
-        raise gr.Error(BOX_BUSY) from None
+    except BoxBusy as exc:
+        raise gr.Error(str(exc) or BOX_BUSY) from None
     added: list[str] = []
     if _yes(with_samples):
         try:

@@ -24,6 +24,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 
 ### Fixed
+- Browser demo: a visitor's own sandbox used in the last 30 seconds is no longer replaced by their next one, and when all five of a visitor's sandboxes are in use a sixth is refused instead of going over the limit. Before, a sandbox still loading its files could be removed from under the call, and busy sandboxes let a visitor exceed 5. Found by Copilot's review of this change on 2026-12-12; `tests/test_space.py` checks both.
 - Browser demo: the in-force date must be written YYYY-MM-DD. The page and the MCP search accepted any form Python reads as a date, such as the ISO week date `2025-W23-1` or `20250601`, and Locus compares dates as text, so such a date filtered wrongly without saying so. Found by an automated review of the OMPA demo, which had the same check, on 2026-12-12; `tests/test_space.py` checks both forms are refused.
 
 ---

@@ -283,7 +283,8 @@ def test_yes_no_options_only_take_true_as_yes(app):
     assert json.loads(app.start_sandbox("false"))["documents"] == []
 
 
-def test_one_visitor_holds_at_most_five_sandboxes_and_others_are_untouched(app):
+def test_one_visitor_holds_at_most_five_sandboxes_and_others_are_untouched(app, monkeypatch):
+    monkeypatch.setattr(app, "OWN_GRACE", 0)  # replace at once; the grace is tested below
     ids = [json.loads(app.start_sandbox(False, _request("9.9.9.9, 8.8.4.4")))["sandbox_id"] for _ in range(7)]
     other = json.loads(app.start_sandbox(False, _request("1.0.0.1")))["sandbox_id"]
     live = [(app.BOX_BASE / f"sandbox-{i}").is_dir() for i in ids]
@@ -322,3 +323,25 @@ def test_dates_must_be_written_yyyy_mm_dd(app):
     assert "YYYY-MM-DD" in app.search("carry over", "2025-W23-1", "any", False, 5)
     with pytest.raises(gr.Error):
         app.search_notes("carry over", in_force_on="2025-W23-1")
+
+
+def test_a_visitors_sandbox_in_use_is_not_replaced_and_the_limit_holds(app, monkeypatch):
+    import gradio as gr
+
+    req = _request("8.8.8.8")
+    ids = [json.loads(app.start_sandbox(False, req))["sandbox_id"] for _ in range(app.PER_VISITOR)]
+    # All five were used just now (the newest one may still be loading its files): a sixth is refused.
+    with pytest.raises(gr.Error, match="already have"):
+        app.start_sandbox(False, req)
+    session, text = app.load_samples(None, req)
+    assert "already have" in text and session is None
+    assert all((app.BOX_BASE / f"sandbox-{i}").is_dir() for i in ids)
+    # Once the grace has passed the oldest makes room, unless a call is running in it.
+    monkeypatch.setattr(app, "OWN_GRACE", 0)
+    with app._box_locks.setdefault(ids[0], app.threading.Lock()):
+        new = json.loads(app.start_sandbox(False, req))["sandbox_id"]
+    assert (app.BOX_BASE / f"sandbox-{ids[0]}").is_dir() and not (app.BOX_BASE / f"sandbox-{ids[1]}").is_dir()
+    mine = [p for p in app._boxes() if app._owners.get(p.name) == app._owner(req)]
+    assert len(mine) == app.PER_VISITOR
+    for i in [ids[0], *ids[2:], new]:
+        app.delete_sandbox(i)
