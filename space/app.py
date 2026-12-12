@@ -4,8 +4,8 @@ Locus browser demo (a Gradio app, written for a free Hugging Face Space).
 The page searches the 14 sample notes of ``locus demo``. The index is built
 once at startup in a temporary folder and is only ever read: visitors cannot
 add documents, and searches are not recorded (``retrieve`` writes nothing
-unless tracking is asked for, and this page never asks). So there is no
-visitor data to keep apart.
+unless tracking is asked for, and this page never asks). So the sample
+search holds no visitor data.
 
 The same search is also an MCP server (``launch(mcp_server=True)``), so an
 agent can connect to ``https://jmiaie-locus-demo.hf.space/gradio_api/mcp/``
