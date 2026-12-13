@@ -44,6 +44,7 @@ hot-context bulletin and the token budget.
 
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Iterator
@@ -277,6 +278,9 @@ class LocusEngine:
         self.retrieval_mode = mode
         self.rerank_depth = int(rerank_depth)
         self.rerank_alpha = float(rerank_alpha)
+        # Serialises index_text and forget so two replacements of one document
+        # (e.g. concurrent HTTP requests) never interleave corpus and KG writes.
+        self._doc_write_lock = threading.RLock()
 
         # Entity resolver must be initialised before KG (transparent alias lookups)
         self.resolver = EntityResolver(self.store_path / "resolver.sqlite3")
@@ -405,6 +409,16 @@ class LocusEngine:
         self._fire("post_index", result=result)
         return result
 
+    def __getstate__(self) -> dict:
+        # A lock cannot be pickled or deep-copied; a copy gets its own.
+        state = self.__dict__.copy()
+        state.pop("_doc_write_lock", None)
+        return state
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+        self._doc_write_lock = threading.RLock()
+
     def index_text(self, content: str, virtual_path: str) -> dict:
         """Index *content* as the document *virtual_path*; no file is read or written.
 
@@ -427,14 +441,17 @@ class LocusEngine:
         if len(content.encode("utf-8", errors="replace")) > MAX_INLINE_BYTES:
             raise ValueError(f"content is larger than {MAX_INLINE_BYTES} bytes; index it from a file instead")
         self._fire("pre_index", path=doc_id, pattern=None)
-        chunks = self.corpus.add_text(content, doc_id)
         triples = 0
-        if chunks or not self.corpus.get_chunks_for_doc(doc_id):
-            self.kg.remove_extracted(doc_id)
-            doc = convert_text(content, Path(doc_id).suffix)
-            if chunks and doc.prose:
-                triples = self.kg.populate_from_text(doc.text, source=doc_id)
-        self._invalidate_cache()
+        with self._doc_write_lock:
+            chunks = self.corpus.add_text(content, doc_id)
+            replaced = chunks > 0 or not self.corpus.get_chunks_for_doc(doc_id)
+            if replaced:  # new, changed or emptied text (unchanged text is skipped above)
+                doc = convert_text(content, Path(doc_id).suffix)
+                triples = self.kg.replace_from_text(doc.text if (chunks and doc.prose) else "", doc_id)
+                # The bulletin holds copies of the old chunks' text; drop them so a
+                # prompt never gets the replaced version.
+                self.bulletin.forget_doc(doc_id)
+            self._invalidate_cache()
         result = {"files": 1, "chunks": chunks, "triples": triples, "doc": doc_id}
         self._fire("post_index", result=result)
         return result
@@ -443,10 +460,11 @@ class LocusEngine:
         """Remove a document's chunks, postings and its auto-extracted KG triples."""
         doc_path = self._doc_key(doc_path)
         self._fire("pre_forget", doc_path=doc_path)
-        removed = self.corpus.remove_file(doc_path)
-        triples = self.kg.remove_extracted(doc_path)
-        bulletin = self.bulletin.forget_doc(doc_path)
-        self._invalidate_cache()
+        with self._doc_write_lock:
+            removed = self.corpus.remove_file(doc_path)
+            triples = self.kg.remove_extracted(doc_path)
+            bulletin = self.bulletin.forget_doc(doc_path)
+            self._invalidate_cache()
         result = {"removed_chunks": removed, "removed_triples": triples, "doc": doc_path}
         if bulletin:
             result["removed_bulletin_entries"] = bulletin

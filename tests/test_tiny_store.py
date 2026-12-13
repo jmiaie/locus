@@ -106,3 +106,18 @@ def test_rrf_fuse_default_behaviour_is_unchanged():
     assert only.provenance == "bm25+recency" and only.score == 0.5
     (only,) = rrf_fuse([[a], [b]], weights=[1.0, 0.0], score_from=0, composite=True)
     assert only.provenance == "bm25"  # a zero-weight list did not contribute
+
+
+def test_repeated_query_terms_count_on_both_backends(tmp_path):
+    scores = {}
+    for backend in ("fts5", "legacy"):
+        d = tmp_path / backend
+        d.mkdir()
+        (d / "cache.md").write_text(NOTE)
+        eng = LocusEngine(store_path=d / ".locus", index_backend=backend)
+        eng.index(d / "cache.md")
+        once = eng.retrieve("cache eviction", mode="bm25", use_cache=False)[0].score
+        twice = eng.retrieve("cache cache eviction", mode="bm25", use_cache=False)[0].score
+        assert twice > once  # the repeated term counts again (Copilot review on #57)
+        scores[backend] = twice
+    assert scores["fts5"] == pytest.approx(scores["legacy"], rel=1e-6)

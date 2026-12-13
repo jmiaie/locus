@@ -964,8 +964,10 @@ class Corpus:
             return []
         per_term = self.score_terms(terms, [cid for cid, _ in ranked])
         total: dict[str, float] = {}
-        for scores in per_term.values():
-            for cid, v in scores.items():
+        # Sum over the query as written, repeats included: FTS5 and the legacy
+        # backend both count a repeated query term once per occurrence.
+        for t in terms:
+            for cid, v in per_term.get(t, {}).items():
                 total[cid] = total.get(cid, 0.0) + v
         order = self.chunk_order([cid for cid, _ in ranked])
         rescored = [(cid, total.get(cid, sc)) for cid, sc in ranked]

@@ -94,3 +94,38 @@ def test_inline_does_not_touch_the_filesystem(engine, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     engine.index_text(NOTE, "notes/standup.md")
     assert not (tmp_path / "notes").exists()
+
+
+def test_replacing_inline_doc_clears_its_bulletin_entries(engine):
+    engine.index_text(NOTE, "standup.md")
+    assert engine.retrieve("Heron cluster", track=True, use_cache=False)
+    assert any(e.doc_path == "standup.md" for e in engine.bulletin._all.values())
+    engine.index_text(NOTE, "standup.md")  # unchanged: entries kept
+    assert any(e.doc_path == "standup.md" for e in engine.bulletin._all.values())
+    engine.index_text("# Standup\n\nOnly the budget review this week.\n", "standup.md")
+    assert not any(e.doc_path == "standup.md" for e in engine.bulletin._all.values())
+
+
+def test_concurrent_replacements_leave_one_consistent_version(engine):
+    import threading
+    versions = [f"# V{i}\n\nOwner{i} Smith works at Corp{i}. Owner{i} Smith leads Team{i}.\n" for i in range(8)]
+    errors = []
+
+    def run(text):
+        try:
+            engine.index_text(text, "race.md")
+        except Exception as exc:  # noqa: BLE001 - collected and asserted below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, args=(v,)) for v in versions for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors  # unserialised replacements raised IntegrityError before the lock
+    body = engine.corpus.get_chunks_for_doc("race.md")[0].content
+    winner = next(i for i in range(8) if f"Owner{i}" in body)
+    with engine.kg._conn() as conn:
+        rows = conn.execute("SELECT subject, object FROM triples WHERE source = ? AND extracted = 1",
+                            ("race.md",)).fetchall()
+    assert rows and all(str(winner) in (s + o) for s, o in rows)

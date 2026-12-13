@@ -4070,3 +4070,19 @@ def test_entities_keep_wiki_linked_and_repeated_header_words():
     assert "Snapshots" not in _extract_entities("Snapshots run nightly.")
     ents = _extract_entities("Production\n\nThe Production rollout moved.", headings=["Production"])
     assert "Production" in ents  # heading word reused mid-sentence in prose
+
+
+def test_entities_heading_strip_does_not_eat_prose():
+    from locus.memory.chunker import Chunker, _extract_entities
+    ents = _extract_entities("Production\n\nProduction runs nightly. Production is stable.",
+                             headings=["Production"], prefix="Production")
+    assert "Production" in ents  # twice in prose, though the first one starts the body
+    (c,) = Chunker().chunk_text("# Production\n\nProduction runs nightly. Production is stable.\n", "p.md")
+    assert "Production" in c.metadata["entities"]
+
+
+def test_entities_plain_text_hash_line_is_not_a_heading():
+    from locus.memory.chunker import Chunker
+    chunks, _ = Chunker().chunk_text_with_sections(
+        "# Controller\nThe Heron team runs nightly.\n", "notes.txt", markdown=False)
+    assert "Heron" in chunks[0].metadata["entities"]

@@ -97,45 +97,46 @@ _TITLE_WORD = re.compile(r"\b[A-Z][a-z]{2,}\b")
 
 def _sentence_initial(text: str, start: int) -> bool:
     """True when the word at *start* opens a line, list item or sentence."""
-    before = text[:start].rstrip(" \t").rstrip("*-+>•").rstrip(" \t")
+    before = text[:start].rstrip(" \t").rstrip("*-+>•#").rstrip(" \t")
     return not before or before[-1] in ".!?:\n"
 
 
-def _strip_leading_headings(text: str, heads: list[str]) -> str:
-    """Drop the heading texts the chunker put at the start of a chunk.
+def _strip_prefix(text: str, prefix: str) -> str:
+    """Remove *prefix* from the start of *text* once, ignoring whitespace differences.
 
-    Only the leading run is removed (title, heading, or an "A > B" path), so
-    an ancestor heading that also appears later in the body stays in the body.
+    The chunker puts a chunk's title and heading (or its "A > B" heading
+    path) in front of the body, joined by blank lines or, in word windows, by
+    single spaces.  Only that exact prefix is removed, so body prose that
+    happens to start with a heading word keeps it (Copilot review on #57).
     """
-    order = sorted(set(heads), key=len, reverse=True)
-    rest = text.lstrip()
-    while rest:
-        line = rest.split("\n", 1)[0].strip()
-        if " > " in line and all(part.strip() in heads for part in line.split(" > ")):
-            rest = rest[rest.index(line) + len(line):].lstrip()
-            continue
-        for h in order:
-            if rest.startswith(h) and (len(rest) == len(h) or not rest[len(h)].isalnum()):
-                rest = rest[len(h):].lstrip()
-                break
-        else:
-            break
-    return rest
+    tokens = prefix.split()
+    if not tokens:
+        return text
+    m = re.match(r"\s*" + r"\s+".join(map(re.escape, tokens)) + r"(?=\s|$)", text)
+    return text[m.end():] if m else text
 
 
-def _extract_entities(text: str, headings: Iterable[str] = ()) -> list[str]:
+def _extract_entities(
+    text: str, headings: Iterable[str] = (), prefix: str = "", atx: bool = True,
+) -> list[str]:
     """Quoted phrases and capitalised words that look like names.
 
-    *headings* are the chunk's own heading texts (the chunker strips the ``#``
-    marks before the text reaches here); ATX ``#`` lines left in *text* count
-    as headings too.  A word that appears only in a heading, or one of the
-    common section-header words, is an entity only if it is wiki-linked
+    *headings* are the chunk's heading texts (its own and its ancestors');
+    *prefix* is the heading text the chunker put in front of the body, which
+    is removed once before counting prose.  With *atx* (direct calls on raw
+    Markdown), ``#`` lines in *text* count as headings too; the chunker
+    passes ``atx=False`` because its chunks hold no ``#`` lines, and word
+    windows flatten newlines, so a ``#`` there does not end at a line break.
+    A word that appears only in headings, or one of the common
+    section-header words, is an entity only if it is wiki-linked
     (``[[...]]``) or used in the body prose: once mid-sentence or twice.
     """
     heads = [h.strip() for h in headings if h and h.strip()]
-    heads += [h for h in _ATX_HEADING.findall(text) if h.strip()]
-    body = _ATX_HEADING.sub("", text)
-    body = _strip_leading_headings(body, heads)
+    body = text
+    if atx:
+        heads += [h for h in _ATX_HEADING.findall(text) if h.strip()]
+        body = _ATX_HEADING.sub("", text)
+    body = _strip_prefix(body, prefix)
     heading_words = {w for h in heads for w in _TITLE_WORD.findall(h)}
     linked = {w for lnk in re.findall(r"\[\[([^\]|]+)", text) for w in _TITLE_WORD.findall(lnk)}
     mid: dict[str, int] = {}
@@ -390,7 +391,11 @@ class Chunker:
                     chunks.extend(self._windows(full, source, meta, heading, sec))
                 heads = [*joined, *hpath, heading]
                 for c in chunks[n_before:]:
-                    c.metadata["entities"] = _extract_entities(c.content, heads)
+                    if self.heading_context:  # every window starts with the heading path
+                        prefix = " > ".join(hpath) if hpath else heading
+                    else:  # the title and heading open only the section's first chunk
+                        prefix = "\n\n".join([*joined, heading]) if c.start_word == 0 else ""
+                    c.metadata["entities"] = _extract_entities(c.content, heads, prefix=prefix, atx=False)
                 kept = len(chunks) > n_before
                 if kept:
                     sections.append(sec)
@@ -421,7 +426,7 @@ class Chunker:
             metadata={
                 "frontmatter": meta,
                 "links": _extract_links(content),
-                "entities": _extract_entities(content),
+                "entities": _extract_entities(content, atx=False),
                 "date": meta.get("date"),
                 "tags": meta.get("tags", ""),
                 "section": section,
