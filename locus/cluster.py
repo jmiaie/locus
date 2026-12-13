@@ -39,8 +39,12 @@ class LocusCluster:
         results = cluster.retrieve("deployment process")
     """
 
-    def __init__(self, registry_path: str | Path):
+    def __init__(self, registry_path: str | Path, reranker_factory=None):
+        """``reranker_factory``: optional callable returning a new reranker (or
+        None) for each node's engine, e.g. the MCP server's ``--rerank`` setting;
+        see ``LocusEngine(reranker=...)``."""
         self.registry_path = Path(registry_path)
+        self._reranker_factory = reranker_factory
         self._nodes: dict[str, LocusEngine] = {}
         if self.registry_path.exists():
             self._load()
@@ -49,9 +53,13 @@ class LocusCluster:
     # Node management
     # ------------------------------------------------------------------
 
+    def _engine(self, store_path) -> LocusEngine:
+        reranker = self._reranker_factory() if self._reranker_factory else None
+        return LocusEngine(store_path=store_path, reranker=reranker)
+
     def add_node(self, name: str, store_path: str) -> dict:
         """Register a named node. Creates the store if it doesn't exist."""
-        self._nodes[name] = LocusEngine(store_path=store_path)
+        self._nodes[name] = self._engine(store_path)
         self._save()
         logger.info("Cluster node added: %s at %s", name, store_path)
         return {"added": name, "store_path": str(store_path)}
@@ -145,7 +153,7 @@ class LocusCluster:
             data = json.loads(self.registry_path.read_text(encoding="utf-8"))
             for name, store_path in data.get("nodes", {}).items():
                 try:
-                    self._nodes[name] = LocusEngine(store_path=store_path)
+                    self._nodes[name] = self._engine(store_path)
                     logger.info("Loaded cluster node: %s", name)
                 except Exception as e:
                     logger.warning("Could not load node %s: %s", name, e)

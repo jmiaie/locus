@@ -19,6 +19,10 @@ inside ``LOCUS_STORE_ROOTS`` (or the working directory and the store's parent).
 Tool profiles: the server starts with the ``core`` profile (a small,
 retrieval-focused tool set) unless ``--profile full`` or
 ``LOCUS_MCP_PROFILE=full`` asks for every tool. The flag wins over the env var.
+
+Dense re-rank: off by default. ``--rerank dense`` or ``LOCUS_MCP_RERANK=dense``
+re-ranks every search with embeddings (needs ``locus-rag[dense-lite]``); see
+:mod:`locus.mcp.rerank`.
 """
 
 import argparse
@@ -40,6 +44,7 @@ from .tools import (
     resolve_profile,
 )
 from .prompts import list_prompts, render_prompt
+from . import rerank as _rerank
 
 if TYPE_CHECKING:
     from ..cluster import LocusCluster
@@ -50,6 +55,11 @@ logger = logging.getLogger(__name__)
 _engines: dict[str, LocusEngine] = {}
 # Per-registry cluster cache
 _clusters: dict[str, "LocusCluster"] = {}
+# The re-rank mode each cached engine / cluster was built with: a cached one
+# built under another mode is rebuilt, so a server started again in the same
+# process (main() called twice) never keeps the previous --rerank setting.
+_engine_modes: dict[str, str] = {}
+_cluster_modes: dict[str, str] = {}
 # Store configured by --store (or main(store_path=...)); used when a call omits store_path
 _default_store: str = ".locus"
 
@@ -57,15 +67,23 @@ _default_store: str = ".locus"
 def _get_engine(store_path: str | None = None) -> LocusEngine:
     if store_path is None:
         store_path = _default_store
-    if store_path not in _engines:
-        _engines[store_path] = LocusEngine(store_path=store_path)
+    mode = _rerank.get_mode()
+    if store_path not in _engines or _engine_modes.get(store_path) != mode:
+        _engines[store_path] = LocusEngine(
+            store_path=store_path, reranker=_rerank.make_reranker()
+        )
+        _engine_modes[store_path] = mode
     return _engines[store_path]
 
 
 def _get_cluster(cluster_path: str):
-    if cluster_path not in _clusters:
+    mode = _rerank.get_mode()
+    if cluster_path not in _clusters or _cluster_modes.get(cluster_path) != mode:
         from ..cluster import LocusCluster
-        _clusters[cluster_path] = LocusCluster(registry_path=cluster_path)
+        _clusters[cluster_path] = LocusCluster(
+            registry_path=cluster_path, reranker_factory=_rerank.make_reranker
+        )
+        _cluster_modes[cluster_path] = mode
     return _clusters[cluster_path]
 
 
@@ -447,7 +465,9 @@ def _call_tool(
             return engine.wrap_up()
 
         if name == "locus_status":
-            return engine.status()
+            status = engine.status()
+            status["rerank"] = _rerank.describe_reranker(engine.reranker)
+            return status
 
         if name == "locus_forget":
             return engine.forget(arguments["doc_path"])
@@ -746,20 +766,27 @@ def _error(req_id, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
 
 
-def main(store_path: str = ".locus", profile: str | None = None) -> None:
+def main(
+    store_path: str = ".locus", profile: str | None = None, rerank: str | None = None
+) -> None:
     """Run the stdio server.
 
     ``profile`` is ``"core"`` or ``"full"``; ``None`` reads ``LOCUS_MCP_PROFILE``
     and falls back to ``core``. An unknown name raises ValueError.
+
+    ``rerank`` is ``"off"`` or ``"dense"``; ``None`` reads ``LOCUS_MCP_RERANK``
+    and falls back to ``off``. An unknown name raises ValueError, and
+    ``"dense"`` without its optional extra raises RuntimeError.
     """
     global _default_store
     profile = resolve_profile(profile)
+    _rerank.set_mode(_rerank.resolve_rerank(rerank))
     store_path = str(store_path)
     _default_store = store_path
     default_engine = _get_engine(store_path)
-    hint = profile_startup_hint(profile)
-    if hint:
-        print(hint, file=sys.stderr, flush=True)
+    for hint in (profile_startup_hint(profile), _rerank.startup_hint()):
+        if hint:
+            print(hint, file=sys.stderr, flush=True)
 
     request: dict | None = None
     while True:
@@ -864,12 +891,14 @@ def cli(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Locus MCP stdio server")
     parser.add_argument("--store", default=".locus")
     add_profile_argument(parser)
+    add_rerank_argument(parser)
     args = parser.parse_args(argv)
     try:
         profile = resolve_profile(args.profile)
-    except ValueError as e:
+        rerank = _rerank.set_mode(_rerank.resolve_rerank(args.rerank))
+    except (ValueError, RuntimeError) as e:
         parser.exit(2, f"error: {e}\n")
-    main(store_path=args.store, profile=profile)
+    main(store_path=args.store, profile=profile, rerank=rerank)
 
 
 def add_profile_argument(parser: argparse.ArgumentParser) -> None:
@@ -881,6 +910,21 @@ def add_profile_argument(parser: argparse.ArgumentParser) -> None:
         help=(
             f"Tool profile: core ({len(CORE_TOOLS)} retrieval tools, the default) or full "
             f"(all {len(TOOLS)} tools). Overrides env {PROFILE_ENV}."
+        ),
+    )
+
+
+
+def add_rerank_argument(parser: argparse.ArgumentParser) -> None:
+    """Add --rerank {off,dense} to an argparse parser (shared by stdio and HTTP)."""
+    parser.add_argument(
+        "--rerank",
+        choices=_rerank.RERANK_MODES,
+        default=None,
+        help=(
+            "Re-rank every search: off (BM25 only, the default) or dense (embeddings, "
+            'needs pip install "locus-rag[dense-lite]"; downloads an 87 MB model on first '
+            f"use). Overrides env {_rerank.RERANK_ENV}."
         ),
     )
 

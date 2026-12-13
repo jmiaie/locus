@@ -435,13 +435,21 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=7391)
     parser.add_argument("--token", default=None, help="Bearer token (required for non-loopback hosts)")
     parser.add_argument("--cors-origin", default=None, help="Allowed browser origin (CORS off by default)")
-    from .server import add_profile_argument
+    from .rerank import make_reranker, resolve_rerank, set_mode, startup_hint
+    from .server import add_profile_argument, add_rerank_argument
     add_profile_argument(parser)
+    add_rerank_argument(parser)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     try:
+        set_mode(resolve_rerank(args.rerank))
+    except (ValueError, RuntimeError) as e:
+        parser.exit(2, f"error: {e}\n")
+    try:
+        if startup_hint():
+            logger.info(startup_hint())
         serve(
-            LocusEngine(store_path=args.store),
+            LocusEngine(store_path=args.store, reranker=make_reranker()),
             host=args.host,
             port=args.port,
             token=args.token,
