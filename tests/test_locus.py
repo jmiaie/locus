@@ -1010,7 +1010,7 @@ def test_engine_structural_via_retrieve(tmp_path):
     engine.index(tmp_path)
     chunks = engine.retrieve("Q1 2025 meeting", mode="hybrid")  # re-rank signals are opt-in
     assert len(chunks) > 0
-    assert any(c.provenance == "structural" for c in chunks)
+    assert any("structural" in c.provenance.split("+") for c in chunks)
 
 
 def test_engine_find_contradictions(tmp_path):

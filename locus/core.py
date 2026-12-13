@@ -48,7 +48,7 @@ import time
 from pathlib import Path
 from typing import Iterator
 
-from .memory.corpus import Corpus
+from .memory.corpus import TINY_CORPUS_DOCS, Corpus
 from .memory.knowledge_graph import TemporalKG
 from .memory.entity_resolver import EntityResolver
 from .retrieval.bm25 import BM25Retriever, ScoredChunk
@@ -86,6 +86,19 @@ __version__ = "1.5.1"
 # Fixed weights appended after intent weights: [structural, recency]
 _STRUCTURAL_WEIGHT  = 1.0
 _RECENCY_WEIGHT     = 0.3
+
+
+def _recency_damping(doc_count: int) -> float:
+    """Scale for the recency weight: ``doc_count / TINY_CORPUS_DOCS`` below it, else 1.
+
+    Recency ranks documents against each other, so in a store with 1 or 2
+    documents it says almost nothing about relevance; full weight there let
+    it outvote BM25 on near ties.  It still counts (and still shows in
+    provenance), just less, until the store has 3 documents.
+    """
+    if doc_count >= TINY_CORPUS_DOCS:
+        return 1.0
+    return max(doc_count, 1) / TINY_CORPUS_DOCS
 _LINK_POP_WEIGHT    = 0.2
 
 _CACHE_MAX_SIZE     = 256
@@ -737,7 +750,7 @@ class LocusEngine:
             dated.sort(key=lambda x: x[1], reverse=True)  # newest first; stable -> ties by doc_path
             n = len(dated)
             lists.append(as_signal([(doc, 1.0 - i / max(n, 1)) for i, (doc, _) in enumerate(dated)], "recency"))
-            weights.append(a * _RECENCY_WEIGHT)
+            weights.append(a * _RECENCY_WEIGHT * _recency_damping(self.corpus.doc_count()))
         if "link_pop" in signals:
             pop = self._link_pop.popularity_map()
             mx = max(pop.values()) if pop else 1
@@ -748,7 +761,10 @@ class LocusEngine:
             lists.append(as_signal(ranked, "link_pop"))
             weights.append(a * _LINK_POP_WEIGHT)
 
-        return rrf_fuse(lists, weights=weights, limit=limit)
+        # Keep the BM25 score (list 0) and name every signal that ranked a
+        # chunk: the largest raw score across lists mixed scales (recency's
+        # 1.0 beat BM25's score and hid the BM25 match behind "recency").
+        return rrf_fuse(lists, weights=weights, limit=limit, score_from=0, composite=True)
 
     def stream_retrieve(
         self,

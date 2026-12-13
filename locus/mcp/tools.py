@@ -151,7 +151,9 @@ TOOLS: dict[str, dict] = {
     "locus_retrieve": {
         "description": (
             "Search the indexed corpus and return ranked chunks with a provenance tag "
-            "(bm25, kg, link:hopN, structural, recency, link_pop). Default mode is bm25; "
+            "(bm25, kg, link:hopN, structural, recency, link_pop). Hybrid names every "
+            "signal that ranked a chunk, e.g. bm25+recency, and keeps the BM25 score. "
+            "Default mode is bm25; "
             "as_of selects hybrid unless mode is set. Hybrid re-ranks the BM25 candidates. "
             "limit above 20 is capped at 20. Content is cut to 600 characters unless "
             "full_content is true or parent is set. An empty store adds hint telling "
