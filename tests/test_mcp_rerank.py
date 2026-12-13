@@ -197,3 +197,69 @@ def test_locus_mcp_and_serve_accept_rerank():
         [sys.executable, "-m", "locus", "serve", "--help"], capture_output=True, text=True, timeout=60, check=False
     ).stdout
     assert "--rerank" in help_mcp and "--rerank" in help_serve
+
+
+# ---------------------------------------------------------------------------
+# Copilot's review, 2026-12-13
+# ---------------------------------------------------------------------------
+
+
+def test_status_reports_the_engines_own_reranker(store):  # noqa: F811
+    """An engine built by other code (make_server(LocusEngine(reranker=...))) is
+    reported as it is, whatever the server-wide setting."""
+    from .test_dense import bow
+
+    assert rr.get_mode() == "off"
+    eng = LocusEngine(store_path=store, reranker=DenseReranker(encoder=bow))
+    assert _call_tool("locus_status", {}, eng)["rerank"] == {
+        "mode": "dense",
+        "backend": "custom encoder",
+        "model": "sentence-transformers/all-MiniLM-L6-v2",
+    }
+
+    class Other:
+        model = "my-cross-encoder"
+
+        def rerank(self, query, chunks):  # pragma: no cover - not called
+            return chunks
+
+    eng = LocusEngine(store_path=store, reranker=Other())
+    assert _call_tool("locus_status", {}, eng)["rerank"] == {
+        "mode": "custom",
+        "reranker": "Other",
+        "model": "my-cross-encoder",
+    }
+
+
+def test_cluster_nodes_are_reranked_too(fake_fastembed, store, tmp_path, monkeypatch):  # noqa: F811
+    from .test_dense_lite import _FakeTextEmbedding
+
+    monkeypatch.setattr(server, "_clusters", {})
+    rr.set_mode("dense")
+    reg = str(tmp_path / "cluster.json")
+    out = _call_tool(
+        "locus_add_node",
+        {"name": "notes", "store_path": str(store), "cluster_path": reg},
+        None,
+        profile="full",
+    )
+    assert out.get("added") == "notes", out
+    node = server._clusters[reg]._nodes["notes"]
+    assert isinstance(node.reranker, LiteDenseReranker)
+
+    res = _call_tool(
+        "locus_cluster_retrieve", {"query": Q, "cluster_path": reg, "limit": 5}, None,
+        profile="full",
+    )
+    assert "error" not in res, res
+    assert _FakeTextEmbedding.loads == 1  # the node's search went through the re-rank
+
+    # a registry read back from disk gets re-ranked nodes as well
+    server._clusters.clear()
+    server._get_cluster(reg)
+    assert isinstance(server._clusters[reg]._nodes["notes"].reranker, LiteDenseReranker)
+
+    rr.set_mode("off")
+    server._clusters.clear()
+    server._get_cluster(reg)
+    assert server._clusters[reg]._nodes["notes"].reranker is None

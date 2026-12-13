@@ -70,7 +70,9 @@ def _get_engine(store_path: str | None = None) -> LocusEngine:
 def _get_cluster(cluster_path: str):
     if cluster_path not in _clusters:
         from ..cluster import LocusCluster
-        _clusters[cluster_path] = LocusCluster(registry_path=cluster_path)
+        _clusters[cluster_path] = LocusCluster(
+            registry_path=cluster_path, reranker_factory=_rerank.make_reranker
+        )
     return _clusters[cluster_path]
 
 
@@ -349,7 +351,7 @@ def _call_tool(
 
         if name == "locus_status":
             status = engine.status()
-            status["rerank"] = _rerank.describe()
+            status["rerank"] = _rerank.describe_reranker(engine.reranker)
             return status
 
         if name == "locus_forget":

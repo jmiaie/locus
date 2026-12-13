@@ -110,6 +110,31 @@ def describe(mode: str | None = None) -> dict:
     return {"mode": mode, "backend": backend(mode), "model": DEFAULT_MODEL}
 
 
+def describe_reranker(reranker) -> dict:
+    """What ``locus_status`` reports for an engine: its actual reranker.
+
+    Read from the engine, not the server-wide setting, so an engine built by
+    other code (``make_server(LocusEngine(..., reranker=...))``) is reported
+    as it is.
+    """
+    if reranker is None:
+        return {"mode": "off"}
+    from ..dense import DenseReranker
+    from ..dense_lite import LiteDenseReranker
+
+    if isinstance(reranker, LiteDenseReranker):
+        which = "custom encoder" if reranker.encoder is not None else "fastembed"
+        return {"mode": "dense", "backend": which, "model": reranker.model}
+    if isinstance(reranker, DenseReranker):
+        which = "custom encoder" if reranker.encoder is not None else "sentence-transformers"
+        return {"mode": "dense", "backend": which, "model": reranker.model}
+    out = {"mode": "custom", "reranker": type(reranker).__name__}
+    model = getattr(reranker, "model", None)
+    if isinstance(model, str):
+        out["model"] = model
+    return out
+
+
 def startup_hint(mode: str | None = None) -> str | None:
     """One stderr line when re-rank is on, or None."""
     mode = _mode if mode is None else mode
