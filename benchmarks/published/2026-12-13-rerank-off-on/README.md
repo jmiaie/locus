@@ -84,8 +84,10 @@ Both on the same branch, through `locus mcp --store ... --profile core` over std
 
 ```bash
 pip install -e ".[dense-lite]" ijson numpy
-python benchmarks/published/2026-12-13-rerank-off-on/run.py longmemeval_s_cleaned.json rows.jsonl 0 2 &
-python benchmarks/published/2026-12-13-rerank-off-on/run.py longmemeval_s_cleaned.json rows.jsonl 1 2
+python benchmarks/published/2026-12-13-rerank-off-on/run.py longmemeval_s_cleaned.json rows_0.jsonl 0 2 &
+python benchmarks/published/2026-12-13-rerank-off-on/run.py longmemeval_s_cleaned.json rows_1.jsonl 1 2 &
+wait   # both shards must finish; analyze.py stops if it has fewer than 470 questions
+cat rows_0.jsonl rows_1.jsonl > rows.jsonl
 python benchmarks/published/2026-12-13-rerank-off-on/analyze.py rows.jsonl > summary.json
 ```
 

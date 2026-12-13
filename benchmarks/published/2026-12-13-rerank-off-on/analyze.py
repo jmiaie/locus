@@ -2,7 +2,7 @@
 by question type, latency, and agreement with the published 2026-12-11 rows.
 Same metric code and bootstrap as ../2026-12-11-dense-lite/analyze.py (paired, B=10000, seed 20261020).
 
-    python analyze.py rows.jsonl > summary.json"""
+    python analyze.py rows.jsonl > summary.json      (add --partial to summarise fewer than 470)"""
 import json, sys
 from collections import defaultdict
 from pathlib import Path
@@ -11,12 +11,14 @@ import numpy as np
 B, SEED = 10000, 20261020
 H = Path(__file__).resolve().parent
 rows = {}
-for f in sys.argv[1:]:
+for f in [a for a in sys.argv[1:] if a != "--partial"]:
     for line in open(f):
         if line.strip():
             r = json.loads(line)
             rows[r["qid"]] = r
 rows = [rows[k] for k in sorted(rows)]
+if len(rows) != 470 and "--partial" not in sys.argv:
+    sys.exit(f"{len(rows)} of 470 questions in the rows; wait for every shard (or pass --partial)")
 
 
 def hit(rk, a, k=5): return float(bool(set(rk[:k]) & set(a)))
