@@ -4042,3 +4042,31 @@ def test_inspect_accepts_a_relative_path_and_suggests_the_stored_one(tmp_path, m
     err = eng.inspect_doc("runbook.md")
     assert err["error"].startswith("Document not found")
     assert err["did_you_mean"] == [str(note)]
+
+
+def test_entities_skip_heading_only_and_section_header_words():
+    from locus.memory.chunker import Chunker, _extract_entities
+    note = (
+        "# Production\n\n## Benchmarks\n\n"
+        "Eviction runs nightly on the Heron cluster. Kai owns the tuning.\n\n"
+        "## Deploy\n\nWe ship to Production every Friday.\n"
+    )
+    for hc in (False, True):
+        first, second = Chunker(heading_context=hc).chunk_text(note, "n.md")
+        assert {"Heron", "Kai"} <= set(first.metadata["entities"])
+        # Heading-only words and a sentence-initial header word are not entities.
+        assert not {"Production", "Benchmarks", "Eviction"} & set(first.metadata["entities"])
+        assert "Deploy" not in second.metadata["entities"]
+        # Used mid-sentence in body prose, a heading word is an entity again.
+        assert "Production" in second.metadata["entities"]
+    # ATX lines left in the text count as headings.
+    assert "Overview" not in _extract_entities("## Overview\n\nThe Heron team.")
+
+
+def test_entities_keep_wiki_linked_and_repeated_header_words():
+    from locus.memory.chunker import _extract_entities
+    assert "Eviction" in _extract_entities("Eviction is tuned. See [[Eviction]] for limits.")
+    assert "Snapshots" in _extract_entities("Snapshots run nightly. Snapshots are kept 7 days.")
+    assert "Snapshots" not in _extract_entities("Snapshots run nightly.")
+    ents = _extract_entities("Production\n\nThe Production rollout moved.", headings=["Production"])
+    assert "Production" in ents  # heading word reused mid-sentence in prose
