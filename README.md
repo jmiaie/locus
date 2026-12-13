@@ -13,7 +13,7 @@ Zero runtime dependencies: no LLM, no GPU, no vector database.
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-blueviolet?logo=modelcontextprotocol&logoColor=white)](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus)
 [![Python versions](https://img.shields.io/pypi/pyversions/locus-rag)](https://pypi.org/project/locus-rag/)
 [![CI](https://github.com/jmiaie/locus/actions/workflows/ci.yml/badge.svg)](https://github.com/jmiaie/locus/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-1.5.0-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.5.1-blue)](https://github.com/jmiaie/locus/blob/main/CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](https://github.com/jmiaie/locus/blob/main/pyproject.toml)
 [![48 MCP Tools](https://img.shields.io/badge/MCP%20tools-48-blueviolet)](https://github.com/jmiaie/locus/blob/main/docs/tools.md)
 
@@ -172,7 +172,7 @@ These forms were checked against each vendor's documentation on 2026-12-11. If a
 
 **Dense re-rank (opt-in).** Add `--rerank dense` to the server command (or set `LOCUS_MCP_RERANK=dense`) to re-rank every search with embeddings. It needs `pip install "locus-rag[dense-lite]"` (with `uvx`: `uvx --from "locus-rag[dense-lite]" locus-rag mcp --store /path/to/.locus --rerank dense`) and downloads an 87 MB model on the first search. On LongMemEval-S it lifted MRR@10 from 0.911 to 0.934. It is off by default because of that download and because the first search on a new corpus takes several seconds. See [docs/tools.md](https://github.com/jmiaie/locus/blob/main/docs/tools.md#dense-re-rank-opt-in).
 
-**Local models.** llama.cpp, LM Studio, Jan, Open WebUI and Ollama: setup, what was run and how small models did with the core tools are in [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md). On 1.4.0, start the server from the folder that holds `.locus`; that page explains why. Release 1.4.1 removed the cause; if `uvx` already downloaded 1.4.0, run `uvx locus-rag@latest mcp ...` once or pin a release from 1.4.1 on, such as `locus-rag@1.5.0`.
+**Local models.** llama.cpp, LM Studio, Jan, Open WebUI and Ollama: setup, what was run and how small models did with the core tools are in [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md). On 1.4.0, start the server from the folder that holds `.locus`; that page explains why. Release 1.4.1 removed the cause; if `uvx` already downloaded 1.4.0, run `uvx locus-rag@latest mcp ...` once or pin a release from 1.4.1 on, such as `locus-rag@1.5.1`.
 
 **Without `uvx`.** After `pip install locus-rag`, the same server is `locus mcp --store /path/to/.locus`, or `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Each tool call uses that store. The default core profile ignores a `store_path` argument. `--profile full` accepts one only inside `LOCUS_STORE_ROOTS` (or the working directory and the store's parent). `locus_index` only reads paths inside `LOCUS_INDEX_ROOTS` (the same default).
 
