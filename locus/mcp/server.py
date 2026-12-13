@@ -53,6 +53,11 @@ logger = logging.getLogger(__name__)
 _engines: dict[str, LocusEngine] = {}
 # Per-registry cluster cache
 _clusters: dict[str, "LocusCluster"] = {}
+# The re-rank mode each cached engine / cluster was built with: a cached one
+# built under another mode is rebuilt, so a server started again in the same
+# process (main() called twice) never keeps the previous --rerank setting.
+_engine_modes: dict[str, str] = {}
+_cluster_modes: dict[str, str] = {}
 # Store configured by --store (or main(store_path=...)); used when a call omits store_path
 _default_store: str = ".locus"
 
@@ -60,19 +65,23 @@ _default_store: str = ".locus"
 def _get_engine(store_path: str | None = None) -> LocusEngine:
     if store_path is None:
         store_path = _default_store
-    if store_path not in _engines:
+    mode = _rerank.get_mode()
+    if store_path not in _engines or _engine_modes.get(store_path) != mode:
         _engines[store_path] = LocusEngine(
             store_path=store_path, reranker=_rerank.make_reranker()
         )
+        _engine_modes[store_path] = mode
     return _engines[store_path]
 
 
 def _get_cluster(cluster_path: str):
-    if cluster_path not in _clusters:
+    mode = _rerank.get_mode()
+    if cluster_path not in _clusters or _cluster_modes.get(cluster_path) != mode:
         from ..cluster import LocusCluster
         _clusters[cluster_path] = LocusCluster(
             registry_path=cluster_path, reranker_factory=_rerank.make_reranker
         )
+        _cluster_modes[cluster_path] = mode
     return _clusters[cluster_path]
 
 

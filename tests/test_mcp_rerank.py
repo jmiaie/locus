@@ -263,3 +263,30 @@ def test_cluster_nodes_are_reranked_too(fake_fastembed, store, tmp_path, monkeyp
     server._clusters.clear()
     server._get_cluster(reg)
     assert server._clusters[reg]._nodes["notes"].reranker is None
+
+
+def test_a_server_started_again_in_process_uses_the_new_mode(fake_fastembed, store, tmp_path, monkeypatch):  # noqa: F811
+    """Copilot's review, 2026-12-13: main() run twice in one process kept the
+    first run's cached engines and clusters, so the second --rerank was ignored."""
+    import io
+
+    monkeypatch.setattr(server, "_clusters", {})
+    monkeypatch.setattr(server, "_engine_modes", {}, raising=False)
+    monkeypatch.setattr(server, "_cluster_modes", {}, raising=False)
+    reg = str(tmp_path / "cluster.json")
+    _call_tool("locus_add_node", {"name": "n", "store_path": str(store), "cluster_path": reg},
+               None, profile="full")
+
+    def run(mode):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(""))  # the server exits at once
+        server.main(store_path=str(store), rerank=mode)
+        return server._get_engine(str(store)), server._get_cluster(reg)._nodes["n"]
+
+    eng, node = run("dense")
+    assert isinstance(eng.reranker, LiteDenseReranker)
+    assert isinstance(node.reranker, LiteDenseReranker)
+    eng, node = run("off")
+    assert eng.reranker is None and node.reranker is None
+    eng, node = run("dense")
+    assert isinstance(eng.reranker, LiteDenseReranker)
+    assert isinstance(node.reranker, LiteDenseReranker)
