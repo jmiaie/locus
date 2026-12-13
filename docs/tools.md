@@ -53,7 +53,7 @@ LOCUS_MCP_RERANK=dense locus mcp --store /path/to/.locus
 | `--rerank off` (default) | 0.9766 | 0.9107 | 0.8596 | 0.9043 |
 | `--rerank dense` | 0.9787 | 0.9343 | 0.8872 | 0.9305 |
 
-MRR@10, R_all@5 and nDCG@10 improve significantly; preference questions gain most (MRR 0.572 to 0.793). Measured 2026-12-11 with the same re-rank the server uses; report in [`benchmarks/published/2026-12-11-dense-lite/`](../benchmarks/published/2026-12-11-dense-lite/).
+MRR@10, R_all@5 and nDCG@10 improve significantly; preference questions gain most (MRR 0.572 to 0.793). Measured again on 2026-12-13 through the server's own engines with `--rerank off` and `--rerank dense` (same numbers as the 2026-12-11 run); report, per-type results and latency in [`benchmarks/published/2026-12-13-rerank-off-on/`](../benchmarks/published/2026-12-13-rerank-off-on/).
 
 Why it is opt-in: `locus-rag[dense-lite]` installs about 188 MB, the model downloads 87 MB on the first search (into `$FASTEMBED_CACHE_PATH`, default `~/.cache/fastembed`; `HF_HUB_OFFLINE=1` works after that), and the first search on a new corpus embeds every candidate document, about 7 s on 4 CPU threads. Later searches use the embedding cache. Turning it on downloads nothing until that first search.
 

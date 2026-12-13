@@ -1,0 +1,190 @@
+{
+ "n": 470,
+ "modes": {
+  "off": {
+   "R@5": [
+    0.9766,
+    [
+     0.9617,
+     0.9894
+    ]
+   ],
+   "R@10": [
+    0.9894,
+    [
+     0.9787,
+     0.9979
+    ]
+   ],
+   "R_all@5": [
+    0.8596,
+    [
+     0.8277,
+     0.8894
+    ]
+   ],
+   "MRR@10": [
+    0.9107,
+    [
+     0.8893,
+     0.9313
+    ]
+   ],
+   "nDCG@10": [
+    0.9043,
+    [
+     0.8857,
+     0.9218
+    ]
+   ]
+  },
+  "dense": {
+   "R@5": [
+    0.9787,
+    [
+     0.966,
+     0.9915
+    ]
+   ],
+   "R@10": [
+    0.9957,
+    [
+     0.9894,
+     1.0
+    ]
+   ],
+   "R_all@5": [
+    0.8872,
+    [
+     0.8574,
+     0.9149
+    ]
+   ],
+   "MRR@10": [
+    0.9343,
+    [
+     0.9157,
+     0.9514
+    ]
+   ],
+   "nDCG@10": [
+    0.9305,
+    [
+     0.9151,
+     0.9448
+    ]
+   ]
+  }
+ },
+ "dense_minus_off": {
+  "R@5": {
+   "diff": 0.0021,
+   "ci": [
+    -0.0106,
+    0.0149
+   ],
+   "significant": false,
+   "better": 5,
+   "worse": 4
+  },
+  "R@10": {
+   "diff": 0.0064,
+   "ci": [
+    -0.0021,
+    0.017
+   ],
+   "significant": false,
+   "better": 4,
+   "worse": 1
+  },
+  "R_all@5": {
+   "diff": 0.0277,
+   "ci": [
+    0.0064,
+    0.0511
+   ],
+   "significant": true,
+   "better": 21,
+   "worse": 8
+  },
+  "MRR@10": {
+   "diff": 0.0236,
+   "ci": [
+    0.0078,
+    0.0396
+   ],
+   "significant": true,
+   "better": 44,
+   "worse": 17
+  },
+  "nDCG@10": {
+   "diff": 0.0262,
+   "ci": [
+    0.0144,
+    0.0383
+   ],
+   "significant": true,
+   "better": 94,
+   "worse": 32
+  }
+ },
+ "by_type": {
+  "knowledge-update": {
+   "n": 72,
+   "MRR@10_off": 0.9826,
+   "MRR@10_dense": 0.9792
+  },
+  "multi-session": {
+   "n": 121,
+   "MRR@10_off": 0.9264,
+   "MRR@10_dense": 0.9408
+  },
+  "single-session-assistant": {
+   "n": 56,
+   "MRR@10_off": 1.0,
+   "MRR@10_dense": 1.0
+  },
+  "single-session-preference": {
+   "n": 30,
+   "MRR@10_off": 0.5717,
+   "MRR@10_dense": 0.7929
+  },
+  "single-session-user": {
+   "n": 64,
+   "MRR@10_off": 0.9585,
+   "MRR@10_dense": 0.9497
+  },
+  "temporal-reasoning": {
+   "n": 127,
+   "MRR@10_off": 0.8717,
+   "MRR@10_dense": 0.8993
+  }
+ },
+ "latency_ms": {
+  "off_ms": {
+   "p50": 5.9,
+   "p95": 15.8
+  },
+  "off_ms_warm": {
+   "p50": 2.6,
+   "p95": 8.5
+  },
+  "dense_ms": {
+   "p50": 22167.7,
+   "p95": 27329.8
+  },
+  "dense_ms_warm": {
+   "p50": 39.8,
+   "p95": 65.3
+  }
+ },
+ "index_s": {
+  "p50": 0.49,
+  "p95": 0.58
+ },
+ "same_top10_as_published_2026_12_11": {
+  "off": 468,
+  "dense": 470
+ },
+ "lists_differ_off_vs_dense": 467
+}
