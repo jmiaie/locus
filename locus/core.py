@@ -180,6 +180,28 @@ def _display_frontmatter(fm: dict) -> dict:
     return out
 
 
+def result_metadata(fm: dict) -> dict:
+    """``date`` and ``tags`` from a document's frontmatter, for search results.
+
+    Only keys the document has are returned.  ``tags`` is a list in written
+    order, split the way tag filters split it (``a, b``, ``[a, b]``, ``#a #b``),
+    with quotes and ``#`` removed and case kept.
+    """
+    import re as _re
+    out: dict = {}
+    date = (fm or {}).get("date")
+    if date not in (None, ""):
+        out["date"] = str(date).strip().strip("'\"")
+    raw = (fm or {}).get("tags")
+    if raw not in (None, "", []):
+        items = raw if isinstance(raw, (list, tuple)) else _re.split(r"[,\s]+", str(raw).strip().strip("[]"))
+        tags = [str(t).strip().strip("'\"#") for t in items]
+        tags = list(dict.fromkeys(t for t in tags if t))
+        if tags:
+            out["tags"] = tags
+    return out
+
+
 def expand_home(path: str | os.PathLike) -> Path:
     """Expand a leading ``~`` the way a shell would.
 

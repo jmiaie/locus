@@ -33,7 +33,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from ..core import LocusEngine, __version__, expand_home
+from ..core import LocusEngine, __version__, expand_home, result_metadata
 from ..hints import EMPTY_STORE_MCP, index_hint, report_score, store_is_empty
 from .tools import (
     CORE_TOOLS,
@@ -378,6 +378,7 @@ def _call_tool(
                 parent=arguments.get("parent") or None,
                 **extra,
             )
+            fms = engine.corpus.doc_frontmatter([c.doc_path for c in chunks]) if chunks else {}
             out = {
                 "intent": intent.value if intent else "auto",
                 "results": [
@@ -389,6 +390,8 @@ def _call_tool(
                         "content": c.content if (full_content or c.spans) else c.content[:600],
                         "entities": c.entities or [],
                         **({"spans": c.spans} if c.spans else {}),
+                        # Frontmatter date/tags, so an agent need not call locus_explain per hit.
+                        **result_metadata(fms.get(c.doc_path, {})),
                     }
                     for c in chunks
                 ],

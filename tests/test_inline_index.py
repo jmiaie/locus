@@ -84,7 +84,7 @@ def test_argument_errors(engine, tmp_path):
 
 
 def test_too_large_content_is_refused(engine, monkeypatch):
-    import locus.core as core
+    from locus import core
     monkeypatch.setattr(core, "MAX_INLINE_BYTES", 100)
     res = _call_tool("locus_index", {"content": "word " * 50, "virtual_path": "big.md"}, engine=engine)
     assert "larger than" in res["error"]
