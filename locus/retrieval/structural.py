@@ -14,6 +14,7 @@ import re
 import logging
 from ..memory.corpus import Corpus
 from .bm25 import ScoredChunk
+from .filters import parse_tags
 
 logger = logging.getLogger(__name__)
 
@@ -76,12 +77,30 @@ def _date_in_range(date_str: str, start: str, end: str) -> bool:
         return False
 
 
-def _tag_overlap(doc_tags: str, query_tags: list[str]) -> float:
-    if not doc_tags or not query_tags:
+def _as_text(value) -> str:
+    """Frontmatter value as text. List-style YAML (``[a, b]``) is stored as a list."""
+    if value is None:
+        return ""
+    if isinstance(value, (list, tuple, set)):
+        return " ".join(str(part) for part in value)
+    return str(value)
+
+
+def _tag_overlap(doc_tags, query_tags: list[str]) -> float:
+    """Share of *query_tags* present on the document.
+
+    Tags may be a comma-separated string, an inline YAML list (``[a, b]``),
+    or a real list. ``explain`` displays the inline form as a list, so this
+    must not assume ``str``.
+    """
+    tags = list(query_tags or [])
+    if not tags:
         return 0.0
-    dt = set(re.split(r"[\s,;]+", doc_tags.lower()))
-    hits = sum(1 for t in query_tags if t in dt)
-    return hits / len(query_tags)
+    have = parse_tags(doc_tags)
+    if not have:
+        return 0.0
+    hits = sum(1 for tag in tags if str(tag).strip().lower() in have)
+    return hits / len(tags)
 
 
 class StructuralRetriever:
@@ -114,7 +133,7 @@ class StructuralRetriever:
                 score += _tag_overlap(fm.get("tags", ""), query_tags)
 
             if query_type:
-                doc_type = fm.get("type", fm.get("category", "")).lower()
+                doc_type = _as_text(fm.get("type", fm.get("category", ""))).lower()
                 if query_type in doc_type or doc_type in query_type:
                     score += 1.0
 
@@ -150,9 +169,9 @@ def score_frontmatter(query: str, frontmatter: dict) -> float:
     if date_range and _date_in_range(str(fm.get("date", "")), *date_range):
         score += 1.0
     if query_tags:
-        score += _tag_overlap(str(fm.get("tags", "")), query_tags)
+        score += _tag_overlap(fm.get("tags", ""), query_tags)
     if query_type:
-        doc_type = str(fm.get("type", fm.get("category", ""))).lower()
+        doc_type = _as_text(fm.get("type", fm.get("category", ""))).lower()
         if doc_type and (query_type in doc_type or doc_type in query_type):
             score += 1.0
     return score

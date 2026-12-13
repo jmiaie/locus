@@ -16,6 +16,12 @@ Security defaults:
   - no CORS headers unless --cors-origin names an allowed origin
   - without a token, only loopback Host headers are served (DNS-rebinding guard);
     a browser Origin must be loopback or the --cors-origin value
+  - each connection is handled on its own thread, with a socket read timeout,
+    so one idle client cannot freeze the others
+  - at most a small number of requests run at once; a larger burst gets 503
+  - request bodies larger than 1 MB are refused (413) and are not read
+  - put a TLS-terminating reverse proxy with its own request timeouts in front
+    of any non-loopback deployment
 
 Tool profiles work as in the stdio server: ``core`` by default, every tool
 with ``--profile full`` or ``LOCUS_MCP_PROFILE=full``.
@@ -38,7 +44,8 @@ import hmac
 import ipaddress
 import json
 import logging
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from ..core import LocusEngine, __version__
 from .tools import profile_tools, resolve_profile
@@ -47,6 +54,13 @@ logger = logging.getLogger(__name__)
 
 
 DEFAULT_HOST = "127.0.0.1"
+# One idle pre-auth socket used to block the only thread. Each connection now
+# has its own thread, and a read that sits idle is closed after this many seconds.
+SOCKET_TIMEOUT = 15
+# Authenticated callers included. A larger body is refused before it is read.
+MAX_BODY_BYTES = 1_048_576
+# Caps how many request threads run at once. Further connections get 503.
+MAX_CONCURRENT_REQUESTS = 16
 
 
 def is_loopback(host: str) -> bool:
@@ -74,11 +88,23 @@ def _is_loopback_origin(origin: str) -> bool:
     return is_loopback(_strip_port(rest.split("/", 1)[0]))
 
 
+def _content_length(raw: str | None) -> int | None:
+    """Parse Content-Length. Missing means 0. Non-integers are rejected (None)."""
+    if raw is None or raw.strip() == "":
+        return 0
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
 def _build_handler(
     engine: LocusEngine,
     token: str | None = None,
     cors_origin: str | None = None,
     profile: str | None = None,
+    timeout: float = SOCKET_TIMEOUT,
+    max_body: int = MAX_BODY_BYTES,
 ) -> type:
     """Return a handler class closed over engine, token, CORS origin and profile."""
 
@@ -87,6 +113,28 @@ def _build_handler(
         _token = token
         _cors_origin = cors_origin
         _profile = profile
+
+        def handle(self) -> None:
+            sem = getattr(self.server, "request_semaphore", None)
+            acquired = False
+            if sem is not None:
+                acquired = sem.acquire(blocking=False)
+                if not acquired:
+                    try:
+                        # The request line has not been read yet. send_response logs it.
+                        self.requestline = ""
+                        self.request_version = "HTTP/1.0"
+                        self.command = ""
+                        self.close_connection = True
+                        self._send_json({"error": "Too many requests"}, 503)
+                    except (OSError, TimeoutError):
+                        pass
+                    return
+            try:
+                super().handle()
+            finally:
+                if acquired and sem is not None:
+                    sem.release()
 
         # ----------------------------------------------------------------
         # Auth
@@ -182,8 +230,14 @@ def _build_handler(
                 self._send_json({"error": "Content-Type must be application/json"}, 415)
                 return
 
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
+            length = _content_length(self.headers.get("Content-Length"))
+            if length is None:
+                self._send_json({"error": "Bad Content-Length"}, 400)
+                return
+            if length < 0 or length > self.max_body:
+                self._send_json({"error": "Payload too large"}, 413)
+                return
+            body = self.rfile.read(length) if length else b""
             try:
                 request = json.loads(body)
             except json.JSONDecodeError:
@@ -199,6 +253,12 @@ def _build_handler(
         def log_message(self, fmt, *args) -> None:  # silence default access log
             logger.debug(fmt, *args)
 
+    # Set on the class after it is built. Assigning `timeout = timeout` inside
+    # the class body looks the name up on the class, not in this function.
+    # StreamRequestHandler.setup applies timeout to the socket before the
+    # request line is read, so an idle client is dropped.
+    _Handler.timeout = timeout
+    _Handler.max_body = max_body
     return _Handler
 
 
@@ -291,11 +351,19 @@ def make_server(
     token: str | None = None,
     cors_origin: str | None = None,
     profile: str | None = None,
-) -> HTTPServer:
+    timeout: float = SOCKET_TIMEOUT,
+    max_body: int = MAX_BODY_BYTES,
+    max_concurrent: int = MAX_CONCURRENT_REQUESTS,
+) -> ThreadingHTTPServer:
     """Build (but do not start) the HTTP server, enforcing the bind policy.
 
     ``profile`` is ``"core"`` or ``"full"``; ``None`` reads ``LOCUS_MCP_PROFILE``
     and falls back to ``core``. An unknown name raises ValueError.
+
+    The server is a ``ThreadingHTTPServer``: one connection cannot stall the
+    rest. Each socket read times out after ``timeout`` seconds, bodies larger
+    than ``max_body`` bytes are refused, and at most ``max_concurrent``
+    requests run at once.
     """
     profile = resolve_profile(profile)
     if not is_loopback(host) and not token:
@@ -305,8 +373,13 @@ def make_server(
         )
     if cors_origin == "*":
         raise ValueError("Wildcard CORS is not allowed; pass an explicit origin")
-    handler = _build_handler(engine, token=token, cors_origin=cors_origin, profile=profile)
-    server = HTTPServer((host, port), handler)
+    handler = _build_handler(
+        engine, token=token, cors_origin=cors_origin, profile=profile,
+        timeout=timeout, max_body=max_body,
+    )
+    server = ThreadingHTTPServer((host, port), handler)
+    server.daemon_threads = True
+    server.request_semaphore = threading.BoundedSemaphore(max(1, max_concurrent))
     server.locus_profile = profile
     return server
 

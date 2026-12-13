@@ -8,7 +8,7 @@ Register the server with:
 claude mcp add locus -- locus mcp --store /path/to/.locus
 ```
 
-That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use that store unless a call passes `store_path`.
+That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use that store. The core profile ignores `store_path`. The full profile accepts it only inside `LOCUS_STORE_ROOTS` (or the working directory and the store's parent). `locus_index` only indexes paths inside `LOCUS_INDEX_ROOTS`, with the same default.
 
 ## Tool profiles
 
@@ -46,7 +46,7 @@ claude mcp add locus -- locus mcp --store /path/to/.locus --rerank dense
 LOCUS_MCP_RERANK=dense locus mcp --store /path/to/.locus
 ```
 
-`--rerank` wins over `LOCUS_MCP_RERANK`; the values are `off` and `dense`. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. With `dense`, every engine the server opens (the `--store` one, any `store_path` a call passes, and the nodes of a cluster that `locus_cluster_retrieve` searches) uses the dense re-rank of [features.md](features.md#dense-re-rank-and-date-aware-ranking-optional-off-by-default): fastembed when `locus-rag[dense-lite]` is installed, otherwise sentence-transformers from `locus-rag[dense]`. If neither is installed the server exits at startup with the install command. `locus_status` reports the engine's re-rank under `rerank` (mode, backend and model), and the server prints one line to stderr at startup when it is on. The tool list and arguments do not change.
+`--rerank` wins over `LOCUS_MCP_RERANK`; the values are `off` and `dense`. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. With `dense`, every engine the server opens (the `--store` one, a `store_path` a call passes in the `full` profile, and the nodes of a cluster that `locus_cluster_retrieve` searches) uses the dense re-rank of [features.md](features.md#dense-re-rank-and-date-aware-ranking-optional-off-by-default): fastembed when `locus-rag[dense-lite]` is installed, otherwise sentence-transformers from `locus-rag[dense]`. If neither is installed the server exits at startup with the install command. `locus_status` reports the engine's re-rank under `rerank` (mode, backend and model), and the server prints one line to stderr at startup when it is on. The tool list and arguments do not change.
 
 | (LongMemEval-S, 470 questions) | R@5 | MRR@10 | R_all@5 | nDCG@10 |
 |---|---|---|---|---|

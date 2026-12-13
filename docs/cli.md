@@ -28,7 +28,7 @@ locus [--store PATH] COMMAND [args]
 | `reindex` | Rebuild the search index from stored chunks; `--backend fts5\|legacy` |
 | `watch <path>` | Auto-reindex on changes (same default file set as `index`); `--interval 5` |
 | `mcp` | Start MCP stdio server |
-| `serve` | Start HTTP JSON-RPC server; `--host 127.0.0.1 --port 7391 --token --cors-origin` |
+| `serve` | Start HTTP JSON-RPC server; `--host 127.0.0.1 --port 7391 --token --cors-origin`. Threaded, 15s socket timeout, 1 MB body cap. Put TLS in a reverse proxy for any non-loopback bind. |
 | `ingest-ompa <vault>` | Import OMPA vault |
 | `benchmark <qa.json>` | Recall@K + MRR; `--k 1,3,5` |
 | `doctor` | Health check report |

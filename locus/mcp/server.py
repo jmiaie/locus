@@ -12,8 +12,9 @@ Usage:
     claude mcp add locus -- py -3 -m locus.mcp.server --store C:\\path\\to\\.locus  # Windows
     locus mcp --store /path/to/.locus
 
-Tool calls use the store given by --store unless the call passes its own
-``store_path`` argument.
+Tool calls use the store given by --store. The core profile ignores a
+``store_path`` argument. The full profile accepts one only when it stays
+inside ``LOCUS_STORE_ROOTS`` (or the working directory and the store's parent).
 
 Tool profiles: the server starts with the ``core`` profile (a small,
 retrieval-focused tool set) unless ``--profile full`` or
@@ -27,6 +28,7 @@ re-ranks every search with embeddings (needs ``locus-rag[dense-lite]``); see
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -130,7 +132,7 @@ def _without_store_path(schema: dict) -> dict:
 
     The core profile serves one store, the one the server was started with.
     Listing ``store_path`` invited small models to fill it in, which sent the
-    call to another (usually empty) store.  The argument is still accepted.
+    call to another (usually empty) store.  The argument is ignored.
     """
     props = schema.get("properties", {})
     if "store_path" not in props or "store_path" in schema.get("required", []):
@@ -166,18 +168,117 @@ def _has_traversal(path: str) -> bool:
     return ".." in Path(path).parts
 
 
-def _resolve_engine(arguments: dict, engine: LocusEngine | None) -> LocusEngine | dict:
+def _path_roots(env_name: str, engine: LocusEngine | None) -> list[Path]:
+    """Directories a caller may point at.
+
+    ``LOCUS_INDEX_ROOTS`` / ``LOCUS_STORE_ROOTS`` is a path-separator list.
+    When unset, the working directory and the configured store's parent are
+    allowed, which is enough to index notes next to the store and not
+    ``/etc`` or a home directory the server was not started in.
+    """
+    raw = os.environ.get(env_name, "").strip()
+    if raw:
+        roots: list[Path] = []
+        for part in raw.split(os.pathsep):
+            part = part.strip()
+            if part:
+                roots.append(expand_home(part).resolve())
+        return roots
+    roots = [Path.cwd().resolve()]
+    if engine is not None:
+        parent = Path(engine.store_path).resolve().parent
+        if parent not in roots:
+            roots.append(parent)
+    return roots
+
+
+def _within(path: Path, root: Path) -> bool:
+    """True when *path*, after resolving symlinks, is *root* or inside it."""
+    try:
+        return path.resolve().is_relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def _inside_roots(path: Path, roots: list[Path]) -> bool:
+    return any(_within(path, root) for root in roots)
+
+
+def _check_index_path(path: str, engine: LocusEngine) -> Path | dict:
+    """Allow an index target only inside ``LOCUS_INDEX_ROOTS``.
+
+    A symlink whose target leaves those roots is refused: ``Path.resolve``
+    follows it, and the resolved path then fails the root check. The error
+    does not say whether a path outside the roots exists.
+    """
+    target = expand_home(path)
+    try:
+        resolved = target.resolve()
+    except OSError:
+        return {"error": "Invalid path", "files": 0, "chunks": 0, "triples": 0}
+    if not _inside_roots(resolved, _path_roots("LOCUS_INDEX_ROOTS", engine)):
+        return {
+            "error": (
+                "Path is outside the allowed index roots. Set LOCUS_INDEX_ROOTS "
+                "to the directories this server may index."
+            ),
+            "files": 0,
+            "chunks": 0,
+            "triples": 0,
+        }
+    if not resolved.exists():
+        return {"error": f"Path not found: {target}", "files": 0, "chunks": 0, "triples": 0}
+    return target
+
+
+def _store_path_error(store_path: str, engine: LocusEngine | None) -> str | None:
+    """Refuse a full-profile store override that escapes the allowed roots."""
+    if _has_traversal(store_path):
+        return "Invalid store_path"
+    target = expand_home(store_path)
+    try:
+        if target.is_absolute():
+            resolved = target.resolve()
+        else:
+            resolved = (Path.cwd() / target).resolve()
+    except OSError:
+        return "Invalid store_path"
+    roots = _path_roots("LOCUS_STORE_ROOTS", engine)
+    # A relative path must also stay under the working directory, so
+    # ``foo/../../etc`` cannot slip through when a root is elsewhere.
+    if not target.is_absolute() and not _within(resolved, Path.cwd()):
+        return "Invalid store_path"
+    if not _inside_roots(resolved, roots):
+        return (
+            "store_path is outside the allowed store roots. Set LOCUS_STORE_ROOTS "
+            "to the directories this server may open."
+        )
+    return None
+
+
+def _resolve_engine(
+    arguments: dict, engine: LocusEngine | None, profile: str | None = None,
+) -> LocusEngine | dict:
     """Pick the engine for a tool call.
 
-    An explicit ``store_path`` argument wins; otherwise the engine the
-    transport was started with (``engine``), else the --store default.
+    The core profile always uses the store the server was started with.
+    ``store_path`` is not in that profile's schema and is ignored if a caller
+    sends it anyway, so a prompt cannot redirect the server at another
+    directory. The full profile still accepts ``store_path``, limited to
+    ``LOCUS_STORE_ROOTS``. In-process use (``profile=None``) is unchanged.
     """
     store_path = arguments.get("store_path")
     if isinstance(store_path, str) and not store_path.strip():
         store_path = None  # an empty string means "not set", not "the working directory"
+    if profile == "core":
+        store_path = None
     if store_path is not None:
         store_path = str(store_path)
-        if _has_traversal(store_path):
+        if profile == "full":
+            error = _store_path_error(store_path, engine)
+            if error:
+                return {"error": error}
+        elif _has_traversal(store_path):
             return {"error": "Invalid store_path"}
         return _get_engine(store_path)
     if engine is not None:
@@ -206,7 +307,7 @@ def _call_tool(
         if name == "locus_restore":
             return _restore(arguments)
 
-        resolved = _resolve_engine(arguments, engine)
+        resolved = _resolve_engine(arguments, engine, profile)
         if isinstance(resolved, dict):
             return resolved
         engine = resolved
@@ -225,11 +326,16 @@ def _call_tool(
             if "toc" in arguments:
                 engine.set_index_options(toc=bool(arguments["toc"]))
             pattern = arguments.get("pattern") or None
-            target = expand_home(arguments["path"])
-            if not target.exists():
-                # A missing path used to come back as a success ("files": 1 was
-                # the store's document count) with only a hint.
-                return {"error": f"Path not found: {target}", "files": 0, "chunks": 0, "triples": 0}
+            if profile is not None:
+                checked = _check_index_path(arguments["path"], engine)
+                if isinstance(checked, dict):
+                    return checked
+            else:
+                target = expand_home(arguments["path"])
+                if not target.exists():
+                    # A missing path used to come back as a success ("files": 1 was
+                    # the store's document count) with only a hint.
+                    return {"error": f"Path not found: {target}", "files": 0, "chunks": 0, "triples": 0}
             result = engine.index(arguments["path"], pattern=pattern)
             hint = index_hint(engine, arguments["path"], pattern, result, mcp=True)
             if hint:
