@@ -1114,6 +1114,38 @@ def test_explain_structural_match(tmp_path):
     assert len(result["structural_matches"]) >= 1
 
 
+def test_list_style_yaml_tags_do_not_crash_explain(tmp_path):
+    """tags: [a, b] is shown as a list; explain used to call str.lower on it."""
+    from locus import demo
+    from locus.retrieval.structural import _tag_overlap
+
+    assert _tag_overlap(["meeting", "platform"], ["meeting"]) == 1.0
+    assert _tag_overlap("[meeting, platform]", ["meeting"]) == 1.0
+    assert _tag_overlap("ops, infrastructure", ["ops"]) == 1.0
+    assert _tag_overlap(["deploy", "release"], ["deploys"]) == 0.0
+
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    (notes / "deploy.md").write_text(
+        "---\ntype: runbook\ndate: 2026-02-20\ntags: [deploy, release]\n---\n"
+        "# Deploy\n\nDo not deploy after 16:00.\n"
+    )
+    (notes / "weekly.md").write_text(
+        "---\ntype: meeting\ndate: 2026-03-03\ntags: [meeting, platform]\n---\n"
+        "# Platform weekly\n\nSam walked through the outage at the weekly meeting.\n"
+    )
+    engine = LocusEngine(store_path=tmp_path / ".locus")
+    engine.index(notes)
+    deploys = demo.ask(engine, "what is said about deploys")
+    assert any(h.doc_path.endswith("deploy.md") for h in deploys.hits)
+    meeting = demo.ask(engine, "#meeting")
+    assert any(h.doc_path.endswith("weekly.md") for h in meeting.hits)
+    weekly = next(h for h in meeting.hits if h.doc_path.endswith("weekly.md"))
+    why = engine.explain(weekly.chunk_id, query="#meeting")
+    assert "error" not in why
+    assert any("meeting" in line for line in why.get("structural_matches", []))
+
+
 # -----------------------------------------------------------------------
 # explain_many — batched explanations
 # -----------------------------------------------------------------------
@@ -3410,6 +3442,82 @@ def test_http_server_blocks_dns_rebinding_and_foreign_origin(tmp_path):
         status, _, _ = _http_request(server, "POST", "/rpc", body, {**js, "Host": "locus.internal"})
         assert status == 401
     finally:
+        server.server_close()
+
+
+def test_http_server_is_threaded_and_caps_body_size(tmp_path):
+    import socket
+    import threading
+    import time
+    import urllib.request
+    from locus.mcp.http_server import ThreadingHTTPServer, make_server
+
+    engine = LocusEngine(store_path=tmp_path / ".locus")
+    server = make_server(engine, host="127.0.0.1", port=0, timeout=1, max_body=64, max_concurrent=1)
+    assert isinstance(server, ThreadingHTTPServer)
+    assert server.daemon_threads is True
+    assert server.RequestHandlerClass.timeout == 1
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        def raw(payload: bytes) -> bytes:
+            sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+            try:
+                sock.sendall(payload)
+                sock.shutdown(socket.SHUT_WR)
+                chunks = []
+                while True:
+                    data = sock.recv(65536)
+                    if not data:
+                        break
+                    chunks.append(data)
+                return b"".join(chunks)
+            finally:
+                sock.close()
+
+        too_big = raw(
+            b"POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+            b"Content-Length: 1000000\r\n\r\n"
+        )
+        assert b"413" in too_big.split(b"\r\n", 1)[0]
+        negative = raw(
+            b"POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+            b"Content-Length: -1\r\n\r\n"
+        )
+        assert b"413" in negative.split(b"\r\n", 1)[0]
+        # One connection that never finishes its headers must not block the others.
+        hung = socket.create_connection(("127.0.0.1", port), timeout=5)
+        try:
+            hung.sendall(b"POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 50\r\n")
+            time.sleep(0.3)
+            refused = raw(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            assert b"503" in refused.split(b"\r\n", 1)[0]
+        finally:
+            hung.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    # With room for more than one request, a stuck client does not stall /health.
+    # The idle socket's own timeout is longer than this assertion, so a
+    # single-threaded server would still be blocked when /health is checked.
+    server = make_server(engine, host="127.0.0.1", port=0, timeout=5, max_concurrent=4)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        hung = socket.create_connection(("127.0.0.1", port), timeout=5)
+        try:
+            hung.sendall(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n")
+            started = time.monotonic()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
+                assert resp.status == 200
+            assert time.monotonic() - started < 2
+        finally:
+            hung.close()
+    finally:
+        server.shutdown()
         server.server_close()
 
 

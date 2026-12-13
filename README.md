@@ -172,7 +172,7 @@ These forms were checked against each vendor's documentation on 2026-12-11. If a
 
 **Local models.** llama.cpp, LM Studio, Jan, Open WebUI and Ollama: setup, what was run and how small models did with the core tools are in [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md). On 1.4.0, start the server from the folder that holds `.locus`; that page explains why. Release 1.4.1 removed the cause; if `uvx` already downloaded 1.4.0, run `uvx locus-rag@latest mcp ...` once or pin a release from 1.4.1 on, such as `locus-rag@1.5.0`.
 
-**Without `uvx`.** After `pip install locus-rag`, the same server is `locus mcp --store /path/to/.locus`, or `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Each tool call uses that store unless it passes its own `store_path`.
+**Without `uvx`.** After `pip install locus-rag`, the same server is `locus mcp --store /path/to/.locus`, or `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Each tool call uses that store. The default core profile ignores a `store_path` argument. `--profile full` accepts one only inside `LOCUS_STORE_ROOTS` (or the working directory and the store's parent). `locus_index` only reads paths inside `LOCUS_INDEX_ROOTS` (the same default).
 
 ### Python package
 

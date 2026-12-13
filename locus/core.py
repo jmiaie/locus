@@ -1083,7 +1083,7 @@ class LocusEngine:
         lookups, so a batch shares them; a single explain passes an empty one."""
         from .retrieval.kg_retrieval import extract_query_entities
         from .retrieval.structural import (
-            _extract_date_range, _extract_tags, _extract_type,
+            _as_text, _extract_date_range, _extract_tags, _extract_type,
             _date_in_range, _tag_overlap,
         )
 
@@ -1151,8 +1151,8 @@ class LocusEngine:
                 structural.append(f"tags matched: {qt}")
             qtype = once("type", lambda: _extract_type(query))
             if qtype:
-                doc_type = fm.get("type", fm.get("category", "")).lower()
-                if qtype in doc_type or doc_type in qtype:
+                doc_type = _as_text(fm.get("type", fm.get("category", ""))).lower()
+                if doc_type and (qtype in doc_type or doc_type in qtype):
                     structural.append(f"type '{doc_type}' matches query type '{qtype}'")
             if structural:
                 result["structural_matches"] = structural

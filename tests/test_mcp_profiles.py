@@ -245,7 +245,7 @@ def test_empty_store_path_means_the_server_store(tmp_path, monkeypatch):
     assert list(elsewhere.iterdir()) == []
 
 
-def test_explicit_store_path_is_still_accepted_in_core(tmp_path):
+def test_core_profile_ignores_store_path(tmp_path):
     notes = tmp_path / "notes"
     notes.mkdir()
     (notes / "keys.md").write_text("# Keys\n\nAPI keys are rotated every 45 days.\n")
@@ -257,7 +257,46 @@ def test_explicit_store_path_is_still_accepted_in_core(tmp_path):
         "locus_status", {"store_path": str(tmp_path / "other")}, engine=served, profile="core")
     assert "error" not in by_path
     assert by_default["corpus"]["doc_count"] == 0
-    assert by_path["corpus"]["doc_count"] == 1
+    # The hidden override is ignored, so the call reads the server's store.
+    assert by_path["corpus"]["doc_count"] == 0
+    assert other.corpus.doc_count() == 1
+
+
+def test_index_paths_and_full_store_path_stay_inside_roots(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("token = hunter2\n")
+    link = work / "leak.txt"
+    link.symlink_to(outside)
+    served = LocusEngine(store_path=work / "served")
+    refused = _call_tool("locus_index", {"path": str(outside)}, engine=served, profile="core")
+    assert "allowed index roots" in refused["error"]
+    assert served.corpus.doc_count() == 0
+    linked = _call_tool("locus_index", {"path": str(link)}, engine=served, profile="core")
+    assert "allowed index roots" in linked["error"]
+    assert "hunter2" not in json.dumps(linked)
+    notes = work / "notes"
+    notes.mkdir()
+    (notes / "a.md").write_text("# Deploy\n\nDo not deploy after 16:00.\n")
+    ok = _call_tool("locus_index", {"path": str(notes)}, engine=served, profile="core")
+    assert "error" not in ok and served.corpus.doc_count() == 1
+    # A widened allow-list is what lets a caller index somewhere else.
+    monkeypatch.setenv("LOCUS_INDEX_ROOTS", str(tmp_path))
+    opened = _call_tool("locus_index", {"path": str(outside)}, engine=served, profile="full")
+    assert "error" not in opened
+    monkeypatch.delenv("LOCUS_INDEX_ROOTS", raising=False)
+    # Full profile may open another store inside the roots, not an absolute path outside them.
+    insider = work / "other"
+    moved = _call_tool(
+        "locus_index", {"path": str(notes), "store_path": str(insider)}, engine=served, profile="full")
+    assert "error" not in moved
+    assert LocusEngine(store_path=insider).corpus.doc_count() == 1
+    escaped = _call_tool(
+        "locus_status", {"store_path": str(tmp_path / "elsewhere")}, engine=served, profile="full")
+    assert "allowed store roots" in escaped["error"]
+    assert not (tmp_path / "elsewhere").exists()
 
 
 def test_required_store_path_is_never_hidden():
