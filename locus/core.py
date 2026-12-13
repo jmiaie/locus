@@ -88,6 +88,35 @@ _STRUCTURAL_WEIGHT  = 1.0
 _RECENCY_WEIGHT     = 0.3
 
 
+#: Largest inline document ``index_text`` accepts (5 MB of UTF-8).
+MAX_INLINE_BYTES = 5 * 1024 * 1024
+
+
+def validate_virtual_path(virtual_path: str) -> str:
+    """Return *virtual_path* if it is a safe relative document key, else raise ValueError.
+
+    Rules (strict on purpose, since the key is chosen by a remote caller):
+    a non-empty string of at most 512 characters, ``/`` separators only, no
+    leading ``/`` or ``~``, no ``:`` (drive letters, URL schemes), no
+    backslash, no control characters, and no empty, ``.`` or ``..`` segment.
+    """
+    if not isinstance(virtual_path, str) or not virtual_path.strip():
+        raise ValueError("virtual_path must be a non-empty relative path such as notes/meeting.md")
+    p = virtual_path
+    if len(p) > 512:
+        raise ValueError("virtual_path is longer than 512 characters")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in p):
+        raise ValueError("virtual_path must not contain control characters")
+    if "\\" in p:
+        raise ValueError("virtual_path must use / as the separator, not a backslash")
+    if p.startswith(("/", "~")) or ":" in p:
+        raise ValueError("virtual_path must be relative: no leading / or ~, no drive letter or scheme")
+    parts = p.split("/")
+    if any(part in ("", ".", "..") or part != part.strip() for part in parts):
+        raise ValueError("virtual_path must not contain empty, . or .. segments or padded names")
+    return p
+
+
 def _recency_damping(doc_count: int) -> float:
     """Scale for the recency weight: ``doc_count / TINY_CORPUS_DOCS`` below it, else 1.
 
@@ -351,6 +380,40 @@ class LocusEngine:
         }
         if self.corpus.last_skipped_binary:
             result["skipped_binary"] = self.corpus.last_skipped_binary
+        self._fire("post_index", result=result)
+        return result
+
+    def index_text(self, content: str, virtual_path: str) -> dict:
+        """Index *content* as the document *virtual_path*; no file is read or written.
+
+        For callers that cannot write to this machine's disk, such as a remote
+        agent on the HTTP MCP server.  *virtual_path* must be a relative path
+        (see :func:`validate_virtual_path`) and becomes the document's
+        ``doc_path``: retrieve cites it, and ``forget(virtual_path)`` removes
+        the chunks, the extracted triples and the bulletin entries.  Indexing
+        the same path again replaces the document (unchanged text is skipped).
+        The extension picks the conversion, as for files: ``.md`` (and no
+        extension) is Markdown, ``.txt`` plain text, ``.html``/``.rst``/``.adoc``
+        are converted, code files get no prose triples.  A file indexed from a
+        folder is stored under its path relative to that folder, so the same
+        relative path replaces that document too.
+        """
+        from .memory.formats import convert_text
+        doc_id = validate_virtual_path(virtual_path)
+        if not isinstance(content, str):
+            raise ValueError("content must be a string")
+        if len(content.encode("utf-8", errors="replace")) > MAX_INLINE_BYTES:
+            raise ValueError(f"content is larger than {MAX_INLINE_BYTES} bytes; index it from a file instead")
+        self._fire("pre_index", path=doc_id, pattern=None)
+        chunks = self.corpus.add_text(content, doc_id)
+        triples = 0
+        if chunks or not self.corpus.get_chunks_for_doc(doc_id):
+            self.kg.remove_extracted(doc_id)
+            doc = convert_text(content, Path(doc_id).suffix)
+            if chunks and doc.prose:
+                triples = self.kg.populate_from_text(doc.text, source=doc_id)
+        self._invalidate_cache()
+        result = {"files": 1, "chunks": chunks, "triples": triples, "doc": doc_id}
         self._fire("post_index", result=result)
         return result
 

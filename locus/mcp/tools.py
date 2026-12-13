@@ -118,15 +118,32 @@ TOOLS: dict[str, dict] = {
             "locus_add_fact are kept. Returns files, chunks and triples, plus hint "
             "when nothing matched and "
             "skipped_binary when binaries were skipped. "
+            "Without disk access (e.g. over HTTP), pass content and virtual_path "
+            "instead of path: the text is indexed as that relative doc_path, and "
+            "locus_forget with the same virtual_path removes it. "
             "Use locus_diff to preview a folder, locus_sync to wipe and rebuild, "
-            "locus_ingest_github or locus_ingest_ompa to import those sources. "
+            "locus_ingest_github or locus_ingest_ompa to import those sources "
+            "(all four require --profile full). "
             "Calls the network only when context_llm is true, and then errors if "
             "OPENROUTER_API_KEY and OPENAI_API_KEY are both missing."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "path": _string("File or directory to index. A leading ~ is expanded."),
+                "path": _string(
+                    "File or directory to index. A leading ~ is expanded. "
+                    "Give path, or content with virtual_path, not both."
+                ),
+                "content": _string(
+                    "Inline text to index instead of reading path, up to 5 MB. "
+                    "Needs virtual_path. Markdown unless virtual_path ends in another "
+                    "supported extension such as .txt or .html."
+                ),
+                "virtual_path": _string(
+                    "Relative doc_path for content, such as notes/standup.md. No leading / "
+                    "or ~, no .. or . segments, no backslash or colon. Indexing the same "
+                    "virtual_path again replaces that document."
+                ),
                 "pattern": _string(_PATTERN_DESC),
                 "contextual": _boolean(
                     "Opt-in. Prepend an extractive context line (document title, heading "
@@ -145,7 +162,6 @@ TOOLS: dict[str, dict] = {
                 ),
                 "store_path": _store(),
             },
-            "required": ["path"],
         },
     },
     "locus_retrieve": {

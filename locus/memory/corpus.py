@@ -690,6 +690,34 @@ class Corpus:
         except Exception:
             logger.debug("Checksum failed for %s, re-indexing", path)
             checksum = None
+        return self._store_doc(conn, doc_id, chunks, sections, checksum, force)
+
+    def add_text(self, text: str, doc_id: str, force: bool = False) -> int:
+        """Index *text* as the document *doc_id* (no file is read or written).
+
+        The extension of *doc_id* picks the conversion, as for files (see
+        :func:`locus.memory.formats.convert_text`).  Unchanged text is skipped
+        (checksum dedup) unless *force*; changed text replaces the document.
+        Returns the number of chunks added.
+        """
+        from .formats import convert_text
+        doc = convert_text(text, Path(doc_id).suffix)
+        chunks, sections = self._chunker.chunk_text_with_sections(doc.text, source=doc_id, markdown=doc.markdown)
+        checksum = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+        with self._conn() as conn:
+            if not chunks:
+                # Empty or too-short text: drop an earlier version instead of keeping stale chunks.
+                self._remove_doc_conn(conn, doc_id)
+                added = 0
+            else:
+                added = self._store_doc(conn, doc_id, chunks, sections, checksum, force)
+        self._invalidate_stats()
+        return added
+
+    def _store_doc(
+        self, conn: sqlite3.Connection, doc_id: str, chunks: list, sections: list,
+        checksum: Optional[str], force: bool,
+    ) -> int:
         if not force and checksum is not None and checksum == self._stored_checksum(doc_id, conn):
             return 0
 
