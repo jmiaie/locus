@@ -466,3 +466,40 @@ def test_upload_route_is_rate_limited_before_the_queue(app, monkeypatch):
     assert client.post("/gradio_api/queue/join", headers=headers).status_code == 200
     assert client.post("/gradio_api/mcp", headers=headers).status_code == 200
     assert client.post("/gradio_api/queue/join", headers=headers).status_code == 429
+
+
+def test_mcp_internal_queue_join_is_not_charged_twice(app, monkeypatch):
+    """Gradio posts /queue/join from 127.0.0.1 after /mcp/. Only the outer call counts.
+
+    A non-loopback peer that copies x-gradio-user is still limited.
+    """
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    monkeypatch.setattr(app, "REQUESTS_PER_MINUTE", 2)
+    app._windows.clear()
+
+    async def ok(request):
+        return PlainTextResponse("ok")
+
+    api = Starlette(routes=[Route("/gradio_api/queue/join", ok, methods=["POST"])])
+    gate = app._DemoGate(api)
+    forwarded = {"x-forwarded-for": "8.8.8.8", "x-gradio-user": "mcp"}
+    loopback = TestClient(gate, client=("127.0.0.1", 50000))
+    for _ in range(5):
+        assert loopback.post("/gradio_api/queue/join", headers=forwarded).status_code == 200
+    v6 = TestClient(gate, client=("::1", 50000))
+    assert v6.post("/gradio_api/queue/join", headers={**forwarded, "x-gradio-user": "MCP"}).status_code == 200
+    # Loopback without the header is still a normal queue call.
+    plain = TestClient(gate, client=("127.0.0.1", 50000))
+    assert plain.post("/gradio_api/queue/join", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 200
+    assert plain.post("/gradio_api/queue/join", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 200
+    assert plain.post("/gradio_api/queue/join", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 429
+    # The skipped hops did not spend 8.8.8.8's budget. A forged header from outside does.
+    outside = TestClient(gate, client=("10.1.2.3", 50000))
+    assert outside.post("/gradio_api/queue/join", headers=forwarded).status_code == 200
+    assert outside.post("/gradio_api/queue/join", headers=forwarded).status_code == 200
+    forged = outside.post("/gradio_api/queue/join", headers=forwarded)
+    assert forged.status_code == 429 and b"Too many requests" in forged.content

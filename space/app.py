@@ -1187,7 +1187,8 @@ class _DemoGate:
 
     Pure ASGI: it does not read the body and does not wrap the response, so
     server-sent events keep streaming. Upload POSTs have their own, tighter
-    budget. Queue, call, run and MCP POSTs share the request budget.
+    budget. Queue, call, run and MCP POSTs share the request budget. Gradio's
+    own loopback ``/queue/join`` for an MCP tool call is not charged again.
     """
 
     def __init__(self, app):
@@ -1205,6 +1206,13 @@ class _DemoGate:
                 client = scope.get("client")
                 host = client[0] if client else None
                 upload = path.rstrip("/").endswith("/upload")
+                # Gradio's MCP server posts to the queue from 127.0.0.1 with
+                # x-gradio-user: mcp and the visitor's X-Forwarded-For. The
+                # tool call was already charged at /mcp/, so this hop is free.
+                # The header only counts from a loopback peer, so it cannot be forged.
+                if _mcp_internal_queue_join(path, headers, host):
+                    await self.app(scope, receive, send)
+                    return
                 if not _allow_http(headers, host, upload):
                     detail = "Too many uploads. Please wait a minute and try again." if upload else TOO_MANY
                     body = json.dumps({"detail": detail}).encode()
@@ -1219,6 +1227,37 @@ class _DemoGate:
                     await send({"type": "http.response.body", "body": body})
                     return
         await self.app(scope, receive, send)
+
+
+def _loopback_peer(host: str | None) -> bool:
+    """True for the socket peer Gradio uses when it calls itself (127.0.0.1 or ::1)."""
+    if not host:
+        return False
+    text = str(host).strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return bool(address.is_loopback)
+
+
+def _mcp_internal_queue_join(path: str, headers: dict, host: str | None) -> bool:
+    """The queue hop Gradio makes for an MCP tool call, not an outside request.
+
+    Both checks are required. An outside caller can send ``x-gradio-user: mcp``
+    but cannot make the socket peer loopback, so the header alone does not skip
+    the limit.
+    """
+    if not path.rstrip("/").endswith("/queue/join"):
+        return False
+    if (headers.get("x-gradio-user") or "").strip().lower() != "mcp":
+        return False
+    return _loopback_peer(host)
 
 
 def _http_limited(path: str) -> bool:
