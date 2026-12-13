@@ -27,6 +27,10 @@ services:
       # port to work, so a token is mandatory (Locus refuses otherwise).
       LOCUS_HTTP_HOST: 0.0.0.0
       LOCUS_HTTP_TOKEN_FILE: /run/secrets/locus_token
+      # MCP locus_index only reads LOCUS_INDEX_ROOTS (default: the working
+      # directory and the store's parent, here /data). The CLI `locus index`
+      # is not limited by that. Set LOCUS_INDEX_ROOTS=/docs to let a token
+      # holder index the mounted docs.
     secrets:
       - locus_token
     ports:

@@ -27,6 +27,13 @@ def app(tmp_path_factory):
     # The page deletes every sandbox in its folder at startup, so tests point it at a folder of their own.
     saved = os.environ.get("LOCUS_DEMO_DIR")
     os.environ["LOCUS_DEMO_DIR"] = str(tmp_path_factory.mktemp("sandboxes"))
+    # The suite calls the handlers far more often than a visitor would.
+    for key, value in (
+        ("LOCUS_DEMO_REQUEST_RATE", "100000"),
+        ("LOCUS_DEMO_UPLOAD_RATE", "100000"),
+        ("LOCUS_DEMO_CREATE_RATE", "100000"),
+    ):
+        os.environ[key] = value
     try:
         yield _load()
     finally:
@@ -277,11 +284,13 @@ def test_start_sandbox_can_preload_the_samples(app):
         app.delete_sandbox(sid)
 
 
-def _request(forwarded=None, client="10.0.0.1"):
+def _request(forwarded=None, client="10.0.0.1", extra=None, session=None):
     import gradio as gr
 
     headers = {"x-forwarded-for": forwarded} if forwarded else {}
-    return gr.Request(headers=headers, client={"host": client})
+    if extra:
+        headers.update(extra)
+    return gr.Request(headers=headers, client={"host": client}, session_hash=session)
 
 
 def test_visitor_key_is_the_last_public_address_and_never_the_address_itself(app):
@@ -292,6 +301,20 @@ def test_visitor_key_is_the_last_public_address_and_never_the_address_itself(app
     assert app._owner(_request("1.1.1.1")) != key
     assert app._owner(_request(None, client="127.0.0.1")) is None  # local: no key, no limit
     assert app._owner(None) is None
+    # A port, brackets, or an IPv4-mapped address is still that visitor.
+    assert app._owner(_request("8.8.8.8:443")) == key
+    assert app._owner(_request("::ffff:8.8.8.8")) == key
+    # IPv6 visitors share a /64, so the host bits can change without a new key.
+    v6 = app._owner(_request("2001:4860:4860::8888"))
+    assert v6 and v6 != key
+    assert app._owner(_request("[2001:4860:4860::1]:443")) == v6
+    assert app._owner(_request("2001:4860:4860:0:ffff::abcd")) == v6
+    assert app._owner(_request("2001:4860:4861::1")) != v6
+    # A proxy that only forwards private hops still yields the visitor from a
+    # proxy-set header. A forged header does not override a public X-Forwarded-For hop.
+    via_cf = app._owner(_request("10.1.2.3", extra={"cf-connecting-ip": "8.8.8.8"}))
+    assert via_cf == key
+    assert app._owner(_request("1.1.1.1", extra={"x-real-ip": "8.8.8.8"})) != key
 
 
 def test_yes_no_options_only_take_true_as_yes(app):
@@ -363,3 +386,120 @@ def test_a_visitors_sandbox_in_use_is_not_replaced_and_the_limit_holds(app, monk
     assert len(mine) == app.PER_VISITOR
     for i in [ids[0], *ids[2:], new]:
         app.delete_sandbox(i)
+
+
+def test_space_without_a_public_address_still_caps_the_caller(app, monkeypatch):
+    monkeypatch.setenv("SPACE_ID", "jmiaie/locus-demo")
+    anonymous = _request(None, client="10.0.0.1")
+    assert app._owner(anonymous)  # fail closed: the limit stays on
+    page_a = _request(None, client="10.0.0.1", session="browser-a")
+    page_b = _request(None, client="10.0.0.1", session="browser-b")
+    assert app._owner(page_a) != app._owner(page_b)
+    assert app._owner(anonymous) == app._owner(_request(None, client="10.9.9.9"))
+    monkeypatch.setattr(app, "OWN_GRACE", 0)
+    ids = [json.loads(app.start_sandbox(False, anonymous))["sandbox_id"] for _ in range(app.PER_VISITOR + 1)]
+    live = [i for i in ids if (app.BOX_BASE / f"sandbox-{i}").is_dir()]
+    assert len(live) == app.PER_VISITOR
+    for i in live:
+        app.delete_sandbox(i)
+
+
+def test_sandbox_creation_is_rate_limited_across_callers(app, monkeypatch):
+    monkeypatch.setattr(app, "CREATES_PER_MINUTE", 2)
+    app._windows.clear()
+    made = []
+    try:
+        made.append(json.loads(app.start_sandbox())["sandbox_id"])
+        made.append(json.loads(app.start_sandbox())["sandbox_id"])
+        with pytest.raises(app.gr.Error, match="Too many new sandboxes"):
+            app.start_sandbox()
+    finally:
+        for sid in made:
+            app.delete_sandbox(sid)
+
+
+def test_handlers_are_rate_limited_per_address_and_per_session(app, monkeypatch):
+    monkeypatch.setattr(app, "REQUESTS_PER_MINUTE", 2)
+    app._windows.clear()
+    one = _request("8.8.8.8", session="sess-a")
+    other = _request("1.1.1.1", session="sess-b")
+    app.list_notes(one)
+    app.list_notes(one)
+    with pytest.raises(app.gr.Error, match="Too many requests"):
+        app.list_notes(one)
+    # A different address is its own budget.
+    assert json.loads(app.list_notes(other))
+    same_address = _request("8.8.8.8", session="sess-c")
+    with pytest.raises(app.gr.Error, match="Too many requests"):
+        app.list_notes(same_address)
+
+
+def test_upload_route_is_rate_limited_before_the_queue(app, monkeypatch):
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    monkeypatch.setattr(app, "UPLOADS_PER_MINUTE", 2)
+    monkeypatch.setattr(app, "REQUESTS_PER_MINUTE", 2)
+    app._windows.clear()
+
+    async def ok(request):
+        return PlainTextResponse("ok")
+
+    api = Starlette(routes=[
+        Route("/gradio_api/upload", ok, methods=["POST"]),
+        Route("/gradio_api/queue/join", ok, methods=["POST"]),
+        Route("/gradio_api/mcp", ok, methods=["POST"]),
+        Route("/", ok, methods=["GET"]),
+    ])
+    client = TestClient(app._DemoGate(api))
+    headers = {"x-forwarded-for": "8.8.8.8"}
+    assert client.post("/gradio_api/upload", headers=headers).status_code == 200
+    assert client.post("/gradio_api/upload", headers=headers).status_code == 200
+    blocked = client.post("/gradio_api/upload", headers=headers)
+    assert blocked.status_code == 429 and b"upload" in blocked.content.lower()
+    # A different address can still upload, and a page GET is not metered.
+    assert client.post("/gradio_api/upload", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 200
+    assert client.get("/").status_code == 200
+    app._windows.clear()
+    assert client.post("/gradio_api/queue/join", headers=headers).status_code == 200
+    assert client.post("/gradio_api/mcp", headers=headers).status_code == 200
+    assert client.post("/gradio_api/queue/join", headers=headers).status_code == 429
+
+
+def test_mcp_internal_queue_join_is_not_charged_twice(app, monkeypatch):
+    """Gradio posts /queue/join from 127.0.0.1 after /mcp/. Only the outer call counts.
+
+    A non-loopback peer that copies x-gradio-user is still limited.
+    """
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    monkeypatch.setattr(app, "REQUESTS_PER_MINUTE", 2)
+    app._windows.clear()
+
+    async def ok(request):
+        return PlainTextResponse("ok")
+
+    api = Starlette(routes=[Route("/gradio_api/queue/join", ok, methods=["POST"])])
+    gate = app._DemoGate(api)
+    forwarded = {"x-forwarded-for": "8.8.8.8", "x-gradio-user": "mcp"}
+    loopback = TestClient(gate, client=("127.0.0.1", 50000))
+    for _ in range(5):
+        assert loopback.post("/gradio_api/queue/join", headers=forwarded).status_code == 200
+    v6 = TestClient(gate, client=("::1", 50000))
+    assert v6.post("/gradio_api/queue/join", headers={**forwarded, "x-gradio-user": "MCP"}).status_code == 200
+    # Loopback without the header is still a normal queue call.
+    plain = TestClient(gate, client=("127.0.0.1", 50000))
+    assert plain.post("/gradio_api/queue/join", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 200
+    assert plain.post("/gradio_api/queue/join", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 200
+    assert plain.post("/gradio_api/queue/join", headers={"x-forwarded-for": "1.1.1.1"}).status_code == 429
+    # The skipped hops did not spend 8.8.8.8's budget. A forged header from outside does.
+    outside = TestClient(gate, client=("10.1.2.3", 50000))
+    assert outside.post("/gradio_api/queue/join", headers=forwarded).status_code == 200
+    assert outside.post("/gradio_api/queue/join", headers=forwarded).status_code == 200
+    forged = outside.post("/gradio_api/queue/join", headers=forwarded)
+    assert forged.status_code == 429 and b"Too many requests" in forged.content

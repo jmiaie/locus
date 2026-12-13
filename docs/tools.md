@@ -8,7 +8,7 @@ Register the server with:
 claude mcp add locus -- locus mcp --store /path/to/.locus
 ```
 
-That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use that store unless a call passes `store_path`.
+That is the same process as `python3 -m locus.mcp.server --store /path/to/.locus` (Windows: `py -3 -m locus.mcp.server --store C:\path\to\.locus`). Tool calls use that store. The core profile ignores `store_path`. The full profile accepts it only inside `LOCUS_STORE_ROOTS` (or the working directory and the store's parent). `locus_index` only indexes paths inside `LOCUS_INDEX_ROOTS`, with the same default.
 
 ## Tool profiles
 

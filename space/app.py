@@ -27,8 +27,11 @@ apart by a salted hash of their IP address, never the address itself) holds
 at most 5 sandboxes at once, browser and MCP together; starting a sixth
 removes that visitor's oldest, unless every one of the five was used in the
 last 30 seconds (``LOCUS_DEMO_OWN_GRACE``), in which case the sixth is
-refused. ``LOCUS_DEMO_PER_VISITOR`` changes the number
-(0 turns the limit off).
+refused. On a Space, a caller with no readable public address is still
+capped (by session, or together with other unidentified callers). New
+sandboxes are also limited across everyone, and each visitor's requests are
+limited per minute. ``LOCUS_DEMO_PER_VISITOR`` changes the per-visitor number
+(0 turns that one limit off).
 
 The examples are ``locus.demo.EXAMPLES``, the same four the terminal demo
 runs. No model is called and nothing is sent anywhere.
@@ -48,6 +51,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import deque
 from datetime import date
 from pathlib import Path
 
@@ -111,7 +115,9 @@ def _plain(text: str) -> str:
     return " ".join(text.replace("`", "'").split())
 
 
-def search(question, as_of, doc_type, read, limit):
+def search(question, as_of, doc_type, read, limit, request: gr.Request = None):
+    if not _allow_call(request):
+        return TOO_MANY
     question = " ".join((question or "").split())[:MAX_QUERY]
     as_of = (as_of or "").strip()
     if not question:
@@ -171,7 +177,9 @@ def load_example(key):
     )
 
 
-def show_note(path):
+def show_note(path, request: gr.Request = None):
+    if not _allow_call(request):
+        return TOO_MANY
     if path not in NOTE_PATHS:
         return "Pick a note."
     return f"```markdown\n{(NOTES / path).read_text(encoding='utf-8').strip()}\n```"
@@ -204,7 +212,8 @@ NOTE_INDEX = [
 
 
 def search_notes(
-    question: str, in_force_on: str = "", doc_type: str = "", follow_ids: bool = False, limit: int = 5
+    question: str, in_force_on: str = "", doc_type: str = "", follow_ids: bool = False, limit: int = 5,
+    request: gr.Request = None,
 ) -> str:
     """Search the 14 sample notes of a made-up company (handbook, runbooks, decision records, an incident report, meeting notes) with Locus, and say why each result matched. Keyword search (BM25 with stemming), not semantic: use words that appear in the notes. Read-only; nothing is stored.
 
@@ -218,6 +227,8 @@ def search_notes(
     Returns:
         JSON with "results" (each with rank, path, section, passage, matched_terms, why and found_by_follow_up), "read_loop_searches", and "cli" (the same search as a locus command).
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     question = " ".join((question or "").split())[:MAX_QUERY]
     in_force_on = (in_force_on or "").strip()
     doc_type = (doc_type or "").strip() or "any"
@@ -271,16 +282,18 @@ def _result_json(question: str, run, result) -> dict:
     return out
 
 
-def list_notes() -> str:
+def list_notes(request: gr.Request = None) -> str:
     """List the 14 sample notes that search_notes searches: each note's path, kind of document (type) and title. Pass a path to read_note to read the whole note.
 
     Returns:
         A JSON list of {"path", "type", "title"} objects.
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     return json.dumps(NOTE_INDEX, ensure_ascii=False)
 
 
-def read_note(path: str) -> str:
+def read_note(path: str, request: gr.Request = None) -> str:
     """Read one whole sample note, frontmatter included, by the path that list_notes or search_notes gives (for example "runbooks/deploy.md"). Only the 14 sample notes can be read.
 
     Args:
@@ -289,6 +302,8 @@ def read_note(path: str) -> str:
     Returns:
         JSON with "path" and "text" (the Markdown file as written).
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     path = (path or "").strip()
     if path not in NOTE_PATHS:
         raise gr.Error("Unknown note. Call list_notes for the 14 paths that can be read.")
@@ -303,9 +318,15 @@ BOX_BASE = Path(os.environ.get("LOCUS_DEMO_DIR", Path(tempfile.gettempdir()) / "
 BOX_PREFIX = "sandbox-"
 BOX_TTL = 30 * 60  # seconds a sandbox lives after its last use
 BOX_SWEEP_EVERY = 5 * 60  # seconds between sweeps
-MAX_BOXES = 60  # beyond this an idle sandbox makes room; if none is idle, new visitors wait
+MAX_BOXES = 30  # cpu-basic: beyond this an idle sandbox makes room; if none is idle, new visitors wait
+PAGE_RESERVE = 10  # browser visitors may use every slot; agents cannot take the last 10
 BOX_BUSY_GRACE = 5 * 60  # a sandbox used this recently is never removed to make room
 PER_VISITOR = int(os.environ.get("LOCUS_DEMO_PER_VISITOR", "5"))  # live sandboxes per visitor; 0 = no limit
+# Sliding windows. High values in tests; the defaults are what a public Space runs.
+REQUESTS_PER_MINUTE = int(os.environ.get("LOCUS_DEMO_REQUEST_RATE", "30"))
+UPLOADS_PER_MINUTE = int(os.environ.get("LOCUS_DEMO_UPLOAD_RATE", "10"))
+CREATES_PER_MINUTE = int(os.environ.get("LOCUS_DEMO_CREATE_RATE", "20"))
+_RATE_WINDOW = 60.0
 # A visitor's own sandbox used this recently is not replaced by their next one, so a sandbox that is
 # still being set up or searched is never removed from under the call that uses it.
 OWN_GRACE = int(os.environ.get("LOCUS_DEMO_OWN_GRACE", "30"))  # seconds
@@ -318,8 +339,18 @@ _box_lock = threading.Lock()  # creating, sweeping and deleting sandboxes
 _box_locks: dict[str, threading.Lock] = {}  # one call at a time per sandbox
 _SALT = os.urandom(16)  # per process, so the visitor keys below mean nothing outside it
 _owners: dict[str, str] = {}  # sandbox folder name -> visitor key
+_kinds: dict[str, str] = {}  # sandbox folder name -> "page" or "api"
+_born: dict[str, int] = {}  # sandbox folder name -> creation order, for mtime ties
+_born_seq = 0
+_windows: dict[str, deque] = {}
+_window_lock = threading.Lock()
 
 BOX_BUSY = "The demo is full right now: every sandbox is in use. Please try again in a few minutes."
+API_FULL = (
+    "The demo is full for new agent sandboxes right now. Please try again in a few minutes."
+)
+CREATE_FAST = "Too many new sandboxes at once. Please wait a minute and try again."
+TOO_MANY = "Too many requests. Please wait a minute and try again."
 VISITOR_FULL = (
     f"You already have {PER_VISITOR} sandboxes, all used in the last {OWN_GRACE} seconds. "
     "Wait a little and try again, or delete one you no longer need."
@@ -356,26 +387,217 @@ class Refused(ValueError):
     """A document or request the sandbox does not take; the message says why."""
 
 
-def _owner(request) -> str | None:
-    """Who is calling: a salted hash of their IP address, or None when it cannot be told.
+# Headers a reverse proxy sets to the visitor's address. Used only when
+# X-Forwarded-For has no public hop (Hugging Face's edge sometimes leaves the
+# socket peer as a private 10.x address and puts the visitor in one of these).
+# A public address already present in X-Forwarded-For always wins, so a caller
+# cannot replace it by sending one of these itself.
+_PROXY_IP_HEADERS = (
+    "cf-connecting-ip",
+    "true-client-ip",
+    "fly-client-ip",
+    "fastly-client-ip",
+    "x-real-ip",
+    "x-client-ip",
+)
 
-    The address is the last public one in the chain of proxies: the hop Hugging Face's
-    proxy saw, which a caller cannot forge by sending its own X-Forwarded-For header.
-    Locally (no public address anywhere) there is no key, and the per-visitor limit is off.
+
+def _header(headers, name: str) -> str:
+    """One header value, case-insensitive, from a dict, Gradio header object, or Starlette Headers."""
+    if not headers:
+        return ""
+    wanted = name.lower()
+    getter = getattr(headers, "get", None)
+    if getter is not None:
+        for key in (wanted, name):
+            try:
+                value = getter(key, None)
+            except TypeError:
+                value = getter(key)
+            if value:
+                return str(value)
+    try:
+        pairs = list(headers.items())
+    except Exception:
+        return ""
+    for key, value in pairs:
+        if str(key).lower() == wanted and value:
+            return str(value)
+    return ""
+
+
+def _parse_ip(token: str):
+    """An IP from one proxy hop, or None. Accepts a port, brackets, and IPv4-mapped IPv6."""
+    text = (token or "").strip().strip('"').strip("'")
+    if not text or text.lower() == "unknown":
+        return None
+    if text.lower().startswith("for="):
+        text = text[4:].strip().strip('"')
+    if text.startswith("["):
+        end = text.find("]")
+        if end == -1:
+            return None
+        text = text[1:end]
+    elif text.count(":") == 1 and "." in text:
+        host, _, port = text.rpartition(":")
+        if port.isdigit():
+            text = host
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return address
+
+
+def _public(address) -> bool:
+    if address is None:
+        return False
+    if address.is_multicast or address.is_unspecified or address.is_reserved or address.is_loopback or address.is_link_local:
+        return False
+    return bool(address.is_global)
+
+
+def _bucket(address) -> bytes:
+    """IPv4 as itself; IPv6 as its /64, so one host cannot rotate the lower bits."""
+    if isinstance(address, ipaddress.IPv6Address):
+        return address.packed[:8]
+    return address.packed
+
+
+def _digest(material: bytes) -> str:
+    return hashlib.sha256(_SALT + material).hexdigest()[:16]
+
+
+def _on_space() -> bool:
+    return bool(os.environ.get("SPACE_ID"))
+
+
+def _client_ip(request):
+    """The visitor's public address, or None when the request does not carry one.
+
+    The trusted value is the last public hop in ``X-Forwarded-For`` (then the
+    socket peer). Hugging Face's proxy appends the address it saw; a caller
+    can only forge earlier hops. ``Forwarded`` and single-IP proxy headers are
+    consulted only when that chain has no public address.
     """
     if request is None:
         return None
     headers = getattr(request, "headers", None) or {}
-    hops = [h.strip() for h in str(headers.get("x-forwarded-for") or "").split(",") if h.strip()]
+    hops = []
+    for part in _header(headers, "x-forwarded-for").split(","):
+        parsed = _parse_ip(part)
+        if parsed is not None:
+            hops.append(parsed)
     client = getattr(getattr(request, "client", None), "host", None)
-    for hop in reversed([*hops, *([client] if client else [])]):
-        try:
-            address = ipaddress.ip_address(hop)
-        except ValueError:
-            continue
-        if address.is_global:
-            return hashlib.sha256(_SALT + address.packed).hexdigest()[:16]
+    if client:
+        parsed = _parse_ip(str(client))
+        if parsed is not None:
+            hops.append(parsed)
+    for hop in reversed(hops):
+        if _public(hop):
+            return hop
+    forwarded = []
+    for segment in _header(headers, "forwarded").split(","):
+        for piece in segment.split(";"):
+            if piece.strip().lower().startswith("for="):
+                parsed = _parse_ip(piece.strip())
+                if parsed is not None:
+                    forwarded.append(parsed)
+    for hop in reversed(forwarded):
+        if _public(hop):
+            return hop
+    for name in _PROXY_IP_HEADERS:
+        parsed = _parse_ip(_header(headers, name))
+        if _public(parsed):
+            return parsed
     return None
+
+
+def _owner(request) -> str | None:
+    """Who is calling: a salted hash of their address, or None when it cannot be told.
+
+    Locally (no public address, and not a Space) there is no key, and the
+    per-visitor limit is off. On a Space a missing address does not turn the
+    limit off: a page call is keyed by its Gradio session, and a call with
+    neither address nor session shares one key with every other such caller.
+    """
+    if request is not None:
+        address = _client_ip(request)
+        if address is not None:
+            return _digest(_bucket(address))
+    if not _on_space():
+        return None
+    session = getattr(request, "session_hash", None) if request is not None else None
+    if session:
+        return _digest(b"session\0" + str(session).encode())
+    return _digest(b"anonymous")
+
+
+def _allow_keys(keys: list[tuple[str, int]]) -> bool:
+    """True if every sliding-window bucket still has room. A refusal records nothing."""
+    now = time.monotonic()
+    with _window_lock:
+        buckets = []
+        for key, limit in keys:
+            if limit <= 0:
+                continue
+            hits = _windows.setdefault(key, deque())
+            while hits and now - hits[0] >= _RATE_WINDOW:
+                hits.popleft()
+            if len(hits) >= limit:
+                return False
+            buckets.append(hits)
+        for hits in buckets:
+            hits.append(now)
+        if len(_windows) > 4000:
+            stale = [key for key, hits in _windows.items() if not hits or now - hits[-1] >= _RATE_WINDOW]
+            for key in stale:
+                _windows.pop(key, None)
+        return True
+
+
+def _caller_id(request) -> str:
+    address = _client_ip(request) if request is not None else None
+    if address is not None:
+        return _digest(_bucket(address))
+    if _on_space():
+        return "anon"
+    return "local"
+
+
+def _allow_call(request) -> bool:
+    """Per-IP and, when the page sent one, per-session request budget.
+
+    A missing address does not put every session into one bucket: each browser
+    session keeps its own. Callers with neither an address nor a session share
+    one bucket, which is what stops a script the proxy could not identify.
+    """
+    keys = []
+    address = _client_ip(request) if request is not None else None
+    session = getattr(request, "session_hash", None) if request is not None else None
+    if address is not None:
+        keys.append(("fn:ip:" + _digest(_bucket(address)), REQUESTS_PER_MINUTE))
+    if session:
+        keys.append(("fn:sess:" + _digest(str(session).encode()), REQUESTS_PER_MINUTE))
+    if not keys:
+        keys.append(("fn:" + _caller_id(request), REQUESTS_PER_MINUTE))
+    return _allow_keys(keys)
+
+
+def _allow_http(scope_headers, client_host: str | None, upload: bool) -> bool:
+    """The same budgets, applied to the raw HTTP request before it enters Gradio's queue."""
+    request = type("R", (), {})()
+    request.headers = scope_headers
+    request.client = type("C", (), {"host": client_host})()
+    limit = UPLOADS_PER_MINUTE if upload else REQUESTS_PER_MINUTE
+    prefix = "upload" if upload else "http"
+    keys = [(f"{prefix}:ip:" + _caller_id(request), limit)]
+    if upload:
+        keys.append((f"{prefix}:all", max(limit * 3, limit)))
+    return _allow_keys(keys)
 
 
 def _yes(value) -> bool:
@@ -390,6 +612,8 @@ def _box_remove(path: Path) -> None:
         shutil.rmtree(path, ignore_errors=True)
     _box_locks.pop(path.name[len(BOX_PREFIX) :], None)
     _owners.pop(path.name, None)
+    _kinds.pop(path.name, None)
+    _born.pop(path.name, None)
 
 
 def _box_retire(path: Path, idle_for: float | None = None) -> bool:
@@ -420,10 +644,13 @@ def _boxes() -> list[Path]:
     for p in BOX_BASE.iterdir():
         try:
             if p.is_dir() and not p.is_symlink() and p.name.startswith(BOX_PREFIX):
-                found.append((p.stat().st_mtime, p))
+                # mtime can stay identical for folders created in the same tick.
+                # The creation counter keeps "oldest" meaning first created.
+                found.append((p.stat().st_mtime, _born.get(p.name, 0), p))
         except OSError:
             continue
-    return [p for _, p in sorted(found, key=lambda pair: pair[0])]
+    found.sort(key=lambda pair: (pair[0], pair[1]))
+    return [p for _, _, p in found]
 
 
 def _box_sweep(everything: bool = False) -> None:
@@ -444,7 +671,7 @@ def _box_sweep_forever() -> None:
             pass
 
 
-def _new_box(owner: str | None = None) -> Path:
+def _new_box(owner: str | None = None, kind: str = "api") -> Path:
     with _box_lock:
         BOX_BASE.mkdir(parents=True, exist_ok=True)
         _box_sweep()
@@ -460,14 +687,31 @@ def _new_box(owner: str | None = None) -> Path:
                     boxes.remove(p)
             if len(mine) >= PER_VISITOR:  # all in use: refuse rather than go over the limit
                 raise BoxBusy(VISITOR_FULL)
+        if kind != "page":
+            # Agents share every slot except PAGE_RESERVE, which stays available to the page.
+            api_boxes = [p for p in boxes if _kinds.get(p.name) != "page"]
+            api_cap = max(1, MAX_BOXES - PAGE_RESERVE)
+            if len(api_boxes) >= api_cap:
+                for p in api_boxes:
+                    if _box_retire(p, idle_for=BOX_BUSY_GRACE):
+                        boxes.remove(p)
+                        break
+                else:
+                    raise BoxBusy(API_FULL)
         if len(boxes) >= MAX_BOXES:
             for p in boxes:  # the least recently used one that has been idle long enough
                 if _box_retire(p, idle_for=BOX_BUSY_GRACE):
                     break
             else:
                 raise BoxBusy
+        if not _allow_keys([("sandbox-create", CREATES_PER_MINUTE)]):
+            raise BoxBusy(CREATE_FAST)
+        global _born_seq
+        _born_seq += 1
         path = BOX_BASE / f"{BOX_PREFIX}{uuid.uuid4().hex}"
         (path / "docs").mkdir(parents=True)
+        _kinds[path.name] = "page" if kind == "page" else "api"
+        _born[path.name] = _born_seq
         if owner:
             _owners[path.name] = owner
     return path
@@ -554,12 +798,12 @@ def _box_drop(session: dict | None) -> None:
             _box_remove(Path(session["path"]))
 
 
-def _box_open(session: dict | None, create: bool, owner: str | None = None) -> tuple[dict | None, Path | None]:
+def _box_open(session: dict | None, create: bool, owner: str | None = None, kind: str = "page") -> tuple[dict | None, Path | None]:
     path = Path(session["path"]) if session and session.get("path") else None
     if path is None or not path.is_dir():
         if not create:
             return None, None
-        path = _new_box(owner)
+        path = _new_box(owner, kind=kind)
         session = {"path": str(path)}
     os.utime(path)  # mark it as in use for the sweep
     return session, path
@@ -575,6 +819,8 @@ def _doc_list(path: Path | None) -> str:
 
 
 def upload_files(session, files, request: gr.Request = None):
+    if not _allow_call(request):
+        return session, TOO_MANY
     files = [f for f in (files or []) if f]
     if not files:
         return session, "Choose one or more text files first."
@@ -606,6 +852,8 @@ def upload_files(session, files, request: gr.Request = None):
 
 def load_samples(session, request: gr.Request = None):
     """Copy the invented sample files into this visitor's own sandbox, under the same rules as an upload."""
+    if not _allow_call(request):
+        return session, TOO_MANY
     try:
         session, path = _box_open(session, create=True, owner=_owner(request))
         with _box_locks.setdefault(path.name[len(BOX_PREFIX) :], threading.Lock()):
@@ -623,7 +871,9 @@ def ask_sample(i: int):
     return question, follow
 
 
-def search_own(session, question, read):
+def search_own(session, question, read, request: gr.Request = None):
+    if not _allow_call(request):
+        return session, TOO_MANY
     question = " ".join((question or "").split())[:MAX_QUERY]
     if not question:
         return session, "Type a question first."
@@ -639,7 +889,9 @@ def search_own(session, question, read):
     return session, _render(result, command)
 
 
-def delete_own(session):
+def delete_own(session, request: gr.Request = None):
+    if not _allow_call(request):
+        return session, TOO_MANY
     _box_drop(session)
     return None, "Your files and their index are deleted."
 
@@ -666,8 +918,10 @@ def start_sandbox(with_samples: bool = False, request: gr.Request = None) -> str
     Returns:
         JSON with "sandbox_id", the limits, and "documents" (the sample names, or an empty list).
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     try:
-        path = _new_box(_owner(request))
+        path = _new_box(_owner(request), kind="api")
     except BoxBusy as exc:
         raise gr.Error(str(exc) or BOX_BUSY) from None
     added: list[str] = []
@@ -695,7 +949,7 @@ def start_sandbox(with_samples: bool = False, request: gr.Request = None) -> str
     )
 
 
-def add_document(sandbox_id: str, name: str, text: str) -> str:
+def add_document(sandbox_id: str, name: str, text: str, request: gr.Request = None) -> str:
     """Add one text document to your sandbox and index it, so search_sandbox finds it at once. A document with the same name replaces the earlier one. Do not add confidential or personal documents: this is a public demo.
 
     Args:
@@ -706,6 +960,8 @@ def add_document(sandbox_id: str, name: str, text: str) -> str:
     Returns:
         JSON with the stored name and the documents now in the sandbox.
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     sid, path = _box_for(sandbox_id)
     with _box_locks.setdefault(sid, threading.Lock()):
         os.utime(path)
@@ -717,7 +973,9 @@ def add_document(sandbox_id: str, name: str, text: str) -> str:
     return json.dumps({"stored_as": added[0], "documents": docs}, ensure_ascii=False)
 
 
-def search_sandbox(sandbox_id: str, question: str, follow_ids: bool = False, limit: int = 5) -> str:
+def search_sandbox(
+    sandbox_id: str, question: str, follow_ids: bool = False, limit: int = 5, request: gr.Request = None,
+) -> str:
     """Search the documents in your sandbox with Locus and say why each result matched, as search_notes does for the sample notes. Keyword search (BM25 with stemming), not semantic.
 
     Args:
@@ -729,6 +987,8 @@ def search_sandbox(sandbox_id: str, question: str, follow_ids: bool = False, lim
     Returns:
         JSON with "results" (each with rank, path, section, passage, matched_terms and why) and "read_loop_searches".
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     sid, path = _box_for(sandbox_id)
     question = " ".join((question or "").split())[:MAX_QUERY]
     if not question:
@@ -746,7 +1006,7 @@ def search_sandbox(sandbox_id: str, question: str, follow_ids: bool = False, lim
     return json.dumps(_result_json(question, run, result), ensure_ascii=False)
 
 
-def list_sandbox_documents(sandbox_id: str) -> str:
+def list_sandbox_documents(sandbox_id: str, request: gr.Request = None) -> str:
     """List the documents in your sandbox with their sizes in bytes.
 
     Args:
@@ -755,13 +1015,15 @@ def list_sandbox_documents(sandbox_id: str) -> str:
     Returns:
         JSON with "documents", each with name and bytes.
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     sid, path = _box_for(sandbox_id)
     os.utime(path)
     docs = [{"name": p.name, "bytes": p.stat().st_size} for p in _box_docs(path)]
     return json.dumps({"documents": docs, "max_documents": MAX_FILES}, ensure_ascii=False)
 
 
-def delete_sandbox(sandbox_id: str) -> str:
+def delete_sandbox(sandbox_id: str, request: gr.Request = None) -> str:
     """Delete your sandbox, its documents and their index now, instead of waiting for the 30-minute cleanup. The id stops working.
 
     Args:
@@ -770,6 +1032,8 @@ def delete_sandbox(sandbox_id: str) -> str:
     Returns:
         JSON saying it was deleted.
     """
+    if not _allow_call(request):
+        raise gr.Error(TOO_MANY)
     sid, path = _box_for(sandbox_id)
     with _box_locks.setdefault(sid, threading.Lock()), _box_lock:
         _box_remove(path)
@@ -890,8 +1154,8 @@ def build() -> gr.Blocks:
         gr.Markdown(OUTRO)
 
         inputs = [question, as_of, doc_type, read, limit]
-        go.click(search, inputs, results, **quiet)
-        question.submit(search, inputs, results, **quiet)
+        go.click(search, inputs, results, concurrency_limit=2, **quiet)
+        question.submit(search, inputs, results, concurrency_limit=2, **quiet)
         for button, key in buttons:
             button.click(
                 lambda k=key: load_example(k), None, [question, as_of, doc_type, read, about, results], **quiet
@@ -905,8 +1169,8 @@ def build() -> gr.Blocks:
             button.click(lambda i=i: ask_sample(i), None, [own_question, own_read], **quiet).then(
                 search_own, [own, own_question, own_read], [own, own_results], **quiet
             )
-        own_btn.click(search_own, [own, own_question, own_read], [own, own_results], **quiet)
-        own_question.submit(search_own, [own, own_question, own_read], [own, own_results], **quiet)
+        own_btn.click(search_own, [own, own_question, own_read], [own, own_results], concurrency_limit=2, **quiet)
+        own_question.submit(search_own, [own, own_question, own_read], [own, own_results], concurrency_limit=2, **quiet)
         delete_btn.click(delete_own, [own], [own, upload_out], **quiet)
 
         # The agent tools.  They are the only public endpoints, so they are the MCP server's only tools.
@@ -918,6 +1182,96 @@ def build() -> gr.Blocks:
     return page
 
 
+class _DemoGate:
+    """Stop a flood before it enters Gradio's queue or the upload route.
+
+    Pure ASGI: it does not read the body and does not wrap the response, so
+    server-sent events keep streaming. Upload POSTs have their own, tighter
+    budget. Queue, call, run and MCP POSTs share the request budget. Gradio's
+    own loopback ``/queue/join`` for an MCP tool call is not charged again.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and scope.get("method") == "POST":
+            path = scope.get("path") or ""
+            if _http_limited(path):
+                headers: dict[str, str] = {}
+                for key, value in scope.get("headers") or []:
+                    name = key.decode("latin-1").lower()
+                    text = value.decode("latin-1")
+                    headers[name] = headers[name] + ", " + text if name in headers else text
+                client = scope.get("client")
+                host = client[0] if client else None
+                upload = path.rstrip("/").endswith("/upload")
+                # Gradio's MCP server posts to the queue from 127.0.0.1 with
+                # x-gradio-user: mcp and the visitor's X-Forwarded-For. The
+                # tool call was already charged at /mcp/, so this hop is free.
+                # The header only counts from a loopback peer, so it cannot be forged.
+                if _mcp_internal_queue_join(path, headers, host):
+                    await self.app(scope, receive, send)
+                    return
+                if not _allow_http(headers, host, upload):
+                    detail = "Too many uploads. Please wait a minute and try again." if upload else TOO_MANY
+                    body = json.dumps({"detail": detail}).encode()
+                    await send({
+                        "type": "http.response.start",
+                        "status": 429,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                            (b"content-length", str(len(body)).encode()),
+                        ],
+                    })
+                    await send({"type": "http.response.body", "body": body})
+                    return
+        await self.app(scope, receive, send)
+
+
+def _loopback_peer(host: str | None) -> bool:
+    """True for the socket peer Gradio uses when it calls itself (127.0.0.1 or ::1)."""
+    if not host:
+        return False
+    text = str(host).strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return bool(address.is_loopback)
+
+
+def _mcp_internal_queue_join(path: str, headers: dict, host: str | None) -> bool:
+    """The queue hop Gradio makes for an MCP tool call, not an outside request.
+
+    Both checks are required. An outside caller can send ``x-gradio-user: mcp``
+    but cannot make the socket peer loopback, so the header alone does not skip
+    the limit.
+    """
+    if not path.rstrip("/").endswith("/queue/join"):
+        return False
+    if (headers.get("x-gradio-user") or "").strip().lower() != "mcp":
+        return False
+    return _loopback_peer(host)
+
+
+def _http_limited(path: str) -> bool:
+    bare = path.rstrip("/")
+    return (
+        bare.endswith("/upload")
+        or bare.endswith("/queue/join")
+        or "/call/" in bare
+        or "/run/" in bare
+        or bare.endswith("/mcp")
+        or "/mcp/" in bare
+    )
+
+
 _box_sweep(everything=True)  # a restarted server starts with no sandboxes left over
 threading.Thread(target=_box_sweep_forever, daemon=True, name="sandbox-sweep").start()
 app = build()
@@ -927,6 +1281,12 @@ if __name__ == "__main__":
     # Space (Gradio 6.33.0), so the page is rendered in the browser instead.
     # mcp_server=True serves the gr.api functions above as MCP tools at /gradio_api/mcp/.
     # allowed_paths: the sample files are offered for download from where they sit.
+    from starlette.middleware import Middleware
+
     app.launch(
-        ssr_mode=False, mcp_server=True, max_file_size=f"{MAX_FILE_BYTES // 1000}kb", allowed_paths=[str(SAMPLES_DIR)]
+        ssr_mode=False,
+        mcp_server=True,
+        max_file_size=f"{MAX_FILE_BYTES // 1000}kb",
+        allowed_paths=[str(SAMPLES_DIR)],
+        app_kwargs={"middleware": [Middleware(_DemoGate)]},
     )
