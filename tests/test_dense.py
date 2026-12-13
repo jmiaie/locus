@@ -154,3 +154,39 @@ def test_small_cache_eviction_does_not_break_scoring(store):
     for q in ("slab hotel", "concrete beach", "slab hotel"):
         assert eng.retrieve(q, limit=5, use_cache=False)
     assert len(rr._cache) == 1
+
+
+def test_concurrent_doc_scores_share_cache_safely():
+    """The HTTP server shares one re-ranker across request threads; a full LRU cache must not race."""
+    import sys
+    import threading
+    from types import SimpleNamespace
+
+    docs = [f"d{i}.md" for i in range(12)]
+    pool = [SimpleNamespace(doc_path=d, content=f"{d} slab concrete hotel beach {i}") for i, d in enumerate(docs)]
+    rr = DenseReranker(encoder=bow, cache_docs=3)
+    errors: list[BaseException] = []
+    start = threading.Barrier(8)
+
+    def worker(n):
+        try:
+            start.wait()
+            for j in range(300):
+                pick = [docs[(n + j + k) % len(docs)] for k in range(4)]
+                scores = rr.doc_scores("slab hotel", pick, pool)
+                assert set(scores) == set(pick)
+        except BaseException as e:  # noqa: BLE001 - collected and asserted below
+            errors.append(e)
+
+    old = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        threads = [threading.Thread(target=worker, args=(n,)) for n in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.setswitchinterval(old)
+    assert not errors, repr(errors[:3])
+    assert len(rr._cache) <= 3
