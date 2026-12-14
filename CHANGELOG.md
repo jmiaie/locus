@@ -7,6 +7,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [1.6.0] - 2026-12-14
+
+Minor release. MCP and HTTP servers gain an opt-in dense re-rank (`--rerank dense`), `locus_index` can index inline text for agents without disk access, and search hits carry their frontmatter `date` and `tags`. Stores with fewer than 3 documents get sensible BM25 scores, hybrid results name every signal that ranked them, and heading words are no longer taken as entities. The core still has zero runtime dependencies; stores and the Python API of 1.5.1 keep working.
+
+### Upgrade notes
+
+- **Hybrid results report a composite provenance and the BM25 score.** `provenance` is now, for example, `bm25+recency` instead of the single signal with the largest raw score, and `score` is the BM25 score instead of that signal's raw value. Code that compared `provenance` to one name should test membership in `provenance.split("+")`. Plain BM25 results are unchanged.
+- **Stores with fewer than 3 documents score differently.** Exact matches no longer sit at the 1e-6 IDF floor, and chunk order inside such a store can change slightly because rarer terms now weigh more. Stores with 3 or more documents are unchanged.
+- **Entity lists change when a file is reindexed.** Heading-only words and common section-header words drop out unless linked or used in prose.
+- **`locus_index` no longer lists `path` as required** in its schema; a call must give `path`, or `content` with `virtual_path`.
+
 ### Added
 - **`locus_index`: inline `content` + `virtual_path`.** An agent without write access to the server's disk (for example over `locus serve`) can index a note directly: `{"content": "...", "virtual_path": "notes/standup.md"}`. The text is indexed as that `doc_path`, so results cite it and `locus_forget` with the same string removes its chunks, extracted triples and bulletin entries. Indexing it again replaces the document in one step: `index_text` and `forget` share a lock and the extracted triples are swapped in one transaction (concurrent replacements of one path used to fail with `IntegrityError` or mix two versions' triples), and the old text's bulletin entries are dropped; unchanged text is skipped and keeps them. Python: `LocusEngine.index_text(content, virtual_path)`. Why strict validation: the key comes from a remote caller, so `virtual_path` must be relative with `/` separators, with no `..`, `.` or empty segment, no leading `/` or `~`, no `:` (drive letters, URL schemes), no backslash or control characters, at most 512 characters; content is capped at 5 MB (`locus serve` caps a request body at 1 MB). `path` is no longer schema-required; giving neither form, or both, returns an error with `isError`. A folder indexed with the same relative path shares the key, which we chose over a separate namespace so that the path an agent sends is the path it gets back.
 - **`locus_retrieve` hits carry `date` and `tags`** from the document's frontmatter when it has them (tags as a list, in written order), so an agent no longer needs `locus_explain` per hit to see them. Existing fields are unchanged; documents without those keys get no new keys.

@@ -82,7 +82,7 @@ logger = logging.getLogger(__name__)
 
 _UNSET = object()
 
-__version__ = "1.5.1"
+__version__ = "1.6.0"
 
 # Fixed weights appended after intent weights: [structural, recency]
 _STRUCTURAL_WEIGHT  = 1.0
