@@ -312,6 +312,20 @@ class TemporalKG:
             conn.close()
         return total
 
+    def replace_from_text(self, text: str, source: str, extract_prose: bool = True) -> int:
+        """Replace *source*'s extracted triples with those from *text*, in one transaction.
+
+        Delete and insert share a transaction, so a concurrent reader or a
+        second replacement of the same source never sees a half-replaced set.
+        Empty *text* just removes them.  Manual facts are kept.
+        """
+        rows = self._extract_rows(text, source=source, extract_prose=extract_prose) if text else []
+        with self._conn() as conn:
+            conn.execute("DELETE FROM triples WHERE source = ? AND extracted = 1", (source,))
+            if rows:
+                self._insert_rows(conn, rows)
+        return len(rows)
+
     def remove_extracted(self, source: str) -> int:
         """Delete triples auto-extracted from *source* (manual facts are kept)."""
         with self._conn() as conn:

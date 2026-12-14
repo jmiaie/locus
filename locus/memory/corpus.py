@@ -87,6 +87,23 @@ DEFAULT_ANALYZER = "porter+english"
 BM25_K1 = 1.2
 BM25_B = 0.75
 
+#: Stores with fewer documents than this are "tiny".  At tiny N the FTS5 IDF
+#: ``log((N - n + 0.5) / (n + 0.5))`` is zero or negative for almost every
+#: term (a term in 1 of 2 chunks scores log(1) = 0), so FTS5 floors it at
+#: 1e-6 and exact matches come back with scores like 4e-6 that read as "no
+#: match".  Tiny stores use the always-positive Lucene form
+#: ``log(1 + (N - n + 0.5) / (n + 0.5))`` instead.  Stores with 3 or more
+#: documents keep the FTS5 formula, so their scores and rankings are unchanged.
+TINY_CORPUS_DOCS = 3
+
+
+def bm25_idf(N: int, n: int, tiny: bool = False) -> float:
+    """IDF for a term in *n* of *N* chunks (FTS5 form, or Lucene form when *tiny*)."""
+    if tiny:
+        return math.log(1.0 + (N - n + 0.5) / (n + 0.5))
+    idf = math.log((N - n + 0.5) / (n + 0.5))
+    return idf if idf > 0 else 1e-6
+
 SCHEMA_VERSION = "2"
 BACKENDS = ("fts5", "legacy")
 
@@ -673,6 +690,34 @@ class Corpus:
         except Exception:
             logger.debug("Checksum failed for %s, re-indexing", path)
             checksum = None
+        return self._store_doc(conn, doc_id, chunks, sections, checksum, force)
+
+    def add_text(self, text: str, doc_id: str, force: bool = False) -> int:
+        """Index *text* as the document *doc_id* (no file is read or written).
+
+        The extension of *doc_id* picks the conversion, as for files (see
+        :func:`locus.memory.formats.convert_text`).  Unchanged text is skipped
+        (checksum dedup) unless *force*; changed text replaces the document.
+        Returns the number of chunks added.
+        """
+        from .formats import convert_text
+        doc = convert_text(text, Path(doc_id).suffix)
+        chunks, sections = self._chunker.chunk_text_with_sections(doc.text, source=doc_id, markdown=doc.markdown)
+        checksum = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
+        with self._conn() as conn:
+            if not chunks:
+                # Empty or too-short text: drop an earlier version instead of keeping stale chunks.
+                self._remove_doc_conn(conn, doc_id)
+                added = 0
+            else:
+                added = self._store_doc(conn, doc_id, chunks, sections, checksum, force)
+        self._invalidate_stats()
+        return added
+
+    def _store_doc(
+        self, conn: sqlite3.Connection, doc_id: str, chunks: list, sections: list,
+        checksum: Optional[str], force: bool,
+    ) -> int:
         if not force and checksum is not None and checksum == self._stored_checksum(doc_id, conn):
             return 0
 
@@ -896,8 +941,38 @@ class Corpus:
         if section_ids is not None and not section_ids:
             return []
         if self.backend == "fts5":
+            if self.is_tiny():
+                return self._search_fts5_tiny(terms, limit, section_ids)
             return self._search_fts5(terms, limit, section_ids)
         return self._search_legacy(terms, limit, section_ids)
+
+    def is_tiny(self) -> bool:
+        """True when the store has fewer than :data:`TINY_CORPUS_DOCS` documents."""
+        return self.doc_count() < TINY_CORPUS_DOCS
+
+    def _search_fts5_tiny(
+        self, terms: list[str], limit: int, section_ids: list[str] | None = None,
+    ) -> list[tuple[str, float]]:
+        """FTS5 match set rescored with the tiny-store IDF (see :data:`TINY_CORPUS_DOCS`).
+
+        A tiny store has only a handful of chunks, so every match is fetched
+        and rescored with :meth:`score_terms`; ties keep index order.
+        """
+        n = max(limit, self.chunk_count())
+        ranked = self._search_fts5(terms, n, section_ids)
+        if not ranked:
+            return []
+        per_term = self.score_terms(terms, [cid for cid, _ in ranked])
+        total: dict[str, float] = {}
+        # Sum over the query as written, repeats included: FTS5 and the legacy
+        # backend both count a repeated query term once per occurrence.
+        for t in terms:
+            for cid, v in per_term.get(t, {}).items():
+                total[cid] = total.get(cid, 0.0) + v
+        order = self.chunk_order([cid for cid, _ in ranked])
+        rescored = [(cid, total.get(cid, sc)) for cid, sc in ranked]
+        rescored.sort(key=lambda x: (-x[1], order.get(x[0], 0)))
+        return rescored[:limit]
 
     _FTS_TOPK = (
         "SELECT rowid, -bm25(chunk_fts) AS s FROM chunk_fts "
@@ -963,6 +1038,7 @@ class Corpus:
     def _search_legacy(
         self, terms: list[str], limit: int, section_ids: list[str] | None = None,
     ) -> list[tuple[str, float]]:
+        tiny = self.is_tiny()
         with self._conn() as conn:
             N, avgdl = self._chunk_stats(conn)
             if N == 0 or avgdl == 0:
@@ -981,9 +1057,7 @@ class Corpus:
                 if not rows:
                     continue
                 n = len(rows)
-                idf = math.log((N - n + 0.5) / (n + 0.5))
-                if idf <= 0:
-                    idf = 1e-6
+                idf = bm25_idf(N, n, tiny)
                 for cid, tf_norm, dl, rowid in rows:
                     if allowed is not None and cid not in allowed:
                         continue
@@ -1163,6 +1237,7 @@ class Corpus:
         if not terms or not ids:
             return {}
         out: dict[str, dict[str, float]] = {}
+        tiny = self.is_tiny()
         with self._conn() as conn:
             rowid_of: dict[int, str] = {}
             for i in range(0, len(ids), 900):
@@ -1183,8 +1258,7 @@ class Corpus:
                 for t in terms:
                     row = conn.execute("SELECT doc FROM chunk_fts_row WHERE term = ?", (t,)).fetchone()
                     if row and row[0]:
-                        v = math.log((N - row[0] + 0.5) / (row[0] + 0.5))
-                        idf[t] = v if v > 0 else 1e-6
+                        idf[t] = bm25_idf(N, row[0], tiny)
                 if not idf:
                     return {}
                 rowids = sorted(rowid_of)
@@ -1218,9 +1292,7 @@ class Corpus:
                 if not rows:
                     continue
                 n = len(rows)
-                idf = math.log((N - n + 0.5) / (n + 0.5))
-                if idf <= 0:
-                    idf = 1e-6
+                idf = bm25_idf(N, n, tiny)
                 scores: dict[str, float] = {}
                 for cid, tf_norm, dl in rows:
                     if cid not in wanted:

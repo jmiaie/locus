@@ -93,7 +93,12 @@ def load_text(path: Path) -> Document:
     types come back exactly as ``Path.read_text`` returns them.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
-    ext = Path(path).suffix.lower()
+    return convert_text(text, Path(path).suffix)
+
+
+def convert_text(text: str, ext: str) -> Document:
+    """Convert *text* as :func:`load_text` would for a file with extension *ext*."""
+    ext = ext.lower()
     if ext in HTML_EXTENSIONS:
         return Document(html_to_text(text))
     if ext == ".rst":

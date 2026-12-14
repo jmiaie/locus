@@ -118,15 +118,33 @@ TOOLS: dict[str, dict] = {
             "locus_add_fact are kept. Returns files, chunks and triples, plus hint "
             "when nothing matched and "
             "skipped_binary when binaries were skipped. "
-            "Use locus_diff to preview a folder, locus_sync to wipe and rebuild, "
-            "locus_ingest_github or locus_ingest_ompa to import those sources. "
+            "Without disk access (e.g. over HTTP), pass content and virtual_path "
+            "instead of path: the text is indexed as that relative doc_path, and "
+            "locus_forget with the same virtual_path removes it. "
+            "Use locus_diff (requires --profile full) to preview a folder, "
+            "locus_sync (requires --profile full) to wipe and rebuild, "
+            "locus_ingest_github (requires --profile full) or "
+            "locus_ingest_ompa (requires --profile full) to import those sources. "
             "Calls the network only when context_llm is true, and then errors if "
             "OPENROUTER_API_KEY and OPENAI_API_KEY are both missing."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "path": _string("File or directory to index. A leading ~ is expanded."),
+                "path": _string(
+                    "File or directory to index. A leading ~ is expanded. "
+                    "Give path, or content with virtual_path, not both."
+                ),
+                "content": _string(
+                    "Inline text to index instead of reading path, up to 5 MB (locus serve caps a request body at 1 MB). "
+                    "Needs virtual_path. Markdown unless virtual_path ends in another "
+                    "supported extension such as .txt or .html."
+                ),
+                "virtual_path": _string(
+                    "Relative doc_path for content, such as notes/standup.md. No leading / "
+                    "or ~, no .. or . segments, no backslash or colon. Indexing the same "
+                    "virtual_path again replaces that document."
+                ),
                 "pattern": _string(_PATTERN_DESC),
                 "contextual": _boolean(
                     "Opt-in. Prepend an extractive context line (document title, heading "
@@ -145,14 +163,16 @@ TOOLS: dict[str, dict] = {
                 ),
                 "store_path": _store(),
             },
-            "required": ["path"],
         },
     },
     "locus_retrieve": {
         "description": (
             "Search the indexed corpus and return ranked chunks with a provenance tag "
-            "(bm25, kg, link:hopN, structural, recency, link_pop). Default mode is bm25; "
+            "(bm25, kg, link:hopN, structural, recency, link_pop). Hybrid names every "
+            "signal that ranked a chunk, e.g. bm25+recency, and keeps the BM25 score. "
+            "Default mode is bm25; "
             "as_of selects hybrid unless mode is set. Hybrid re-ranks the BM25 candidates. "
+            "Each hit has date and tags when its document's frontmatter has them. "
             "limit above 20 is capped at 20. Content is cut to 600 characters unless "
             "full_content is true or parent is set. An empty store adds hint telling "
             "you to call locus_index. "
@@ -230,8 +250,8 @@ TOOLS: dict[str, dict] = {
             "one packed string. max_steps is clamped to 1..8. limit above 20 is capped "
             "at 20. Returns results, steps and llm_used; content is cut to 600 characters. "
             "An empty store adds the same hint as locus_retrieve. "
-            "Calls the network only when llm is true, and then errors if "
-            "OPENROUTER_API_KEY and OPENAI_API_KEY are both missing. "
+            "Offline by default: it calls the network only when llm is true, and then "
+            "errors if OPENROUTER_API_KEY and OPENAI_API_KEY are both missing. "
             "track (default false) records fused hits on the bulletin only; documents, "
             "the graph and files are unchanged."
         ),
@@ -1257,7 +1277,12 @@ def profile_tools(profile: str | None) -> tuple[str, ...]:
 # (track=true); that only changes hot-context ranking, so it stays read-only.
 # openWorldHint is true only where a call can reach the network: GitHub
 # ingest, and the opt-in LLM paths (context_llm on locus_index, llm on
-# locus_retrieve_read).
+# locus_retrieve_read).  Reviewed 2026-12-13: locus_retrieve_read's llm
+# defaults to false, but the hint describes what the tool *may* do, not its
+# default, and MCP has no per-argument hint.  Marking it false would let a
+# client that gates network tools on this hint allow an llm=true call it
+# meant to block, so it stays true and the description says "offline by
+# default" instead.
 #
 # title is a display name, longer than the tool name, and is also copied onto
 # the tools/list entry as a top-level title.

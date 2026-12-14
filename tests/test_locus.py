@@ -1010,7 +1010,7 @@ def test_engine_structural_via_retrieve(tmp_path):
     engine.index(tmp_path)
     chunks = engine.retrieve("Q1 2025 meeting", mode="hybrid")  # re-rank signals are opt-in
     assert len(chunks) > 0
-    assert any(c.provenance == "structural" for c in chunks)
+    assert any("structural" in c.provenance.split("+") for c in chunks)
 
 
 def test_engine_find_contradictions(tmp_path):
@@ -4042,3 +4042,64 @@ def test_inspect_accepts_a_relative_path_and_suggests_the_stored_one(tmp_path, m
     err = eng.inspect_doc("runbook.md")
     assert err["error"].startswith("Document not found")
     assert err["did_you_mean"] == [str(note)]
+
+
+def test_entities_skip_heading_only_and_section_header_words():
+    from locus.memory.chunker import Chunker, _extract_entities
+    note = (
+        "# Production\n\n## Benchmarks\n\n"
+        "Eviction runs nightly on the Heron cluster. Kai owns the tuning.\n\n"
+        "## Deploy\n\nWe ship to Production every Friday.\n"
+    )
+    for hc in (False, True):
+        first, second = Chunker(heading_context=hc).chunk_text(note, "n.md")
+        assert {"Heron", "Kai"} <= set(first.metadata["entities"])
+        # Heading-only words and a sentence-initial header word are not entities.
+        assert not {"Production", "Benchmarks", "Eviction"} & set(first.metadata["entities"])
+        assert "Deploy" not in second.metadata["entities"]
+        # Used mid-sentence in body prose, a heading word is an entity again.
+        assert "Production" in second.metadata["entities"]
+    # ATX lines left in the text count as headings.
+    assert "Overview" not in _extract_entities("## Overview\n\nThe Heron team.")
+
+
+def test_entities_keep_wiki_linked_and_repeated_header_words():
+    from locus.memory.chunker import _extract_entities
+    assert "Eviction" in _extract_entities("Eviction is tuned. See [[Eviction]] for limits.")
+    assert "Snapshots" in _extract_entities("Snapshots run nightly. Snapshots are kept 7 days.")
+    assert "Snapshots" not in _extract_entities("Snapshots run nightly.")
+    ents = _extract_entities("Production\n\nThe Production rollout moved.", headings=["Production"])
+    assert "Production" in ents  # heading word reused mid-sentence in prose
+
+
+def test_entities_heading_strip_does_not_eat_prose():
+    from locus.memory.chunker import Chunker, _extract_entities
+    ents = _extract_entities("Production\n\nProduction runs nightly. Production is stable.",
+                             headings=["Production"], prefix="Production")
+    assert "Production" in ents  # twice in prose, though the first one starts the body
+    (c,) = Chunker().chunk_text("# Production\n\nProduction runs nightly. Production is stable.\n", "p.md")
+    assert "Production" in c.metadata["entities"]
+
+
+def test_entities_plain_text_hash_line_is_not_a_heading():
+    from locus.memory.chunker import Chunker
+    chunks, _ = Chunker().chunk_text_with_sections(
+        "# Controller\nThe Heron team runs nightly.\n", "notes.txt", markdown=False)
+    assert "Heron" in chunks[0].metadata["entities"]
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"heading_context": True}, {"chunk_words": 8, "overlap_words": 2}])
+def test_entities_read_line_starts_inside_word_windows(kwargs):
+    from locus.memory.chunker import Chunker
+    note = "# Backup\n\nWe retain seven days\n- Snapshots run nightly on the Heron cluster\n"
+    ents = {e for c in Chunker(**kwargs).chunk_text(note, "b.md") for e in c.metadata["entities"]}
+    assert "Snapshots" not in ents  # a list item starts a line, even after windows join words
+    assert "Heron" in ents
+
+
+def test_entities_plain_text_windows_keep_line_starts():
+    from locus.memory.chunker import Chunker
+    chunks, _ = Chunker().chunk_text_with_sections(
+        "We retain seven days\n- Snapshots run nightly on the Heron cluster\n", "n.txt", markdown=False)
+    ents = set(chunks[0].metadata["entities"])
+    assert "Snapshots" not in ents and "Heron" in ents

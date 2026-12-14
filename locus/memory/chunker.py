@@ -15,6 +15,7 @@ Word-count mode:
 import hashlib
 import re
 import logging
+from typing import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -72,11 +73,98 @@ most other some such nor only own same too very can just now also onto upon via
 """.split())
 
 
-def _extract_entities(text: str) -> list[str]:
-    entities = re.findall(r'"([^"]{3,40})"', text)
-    entities += [w for w in re.findall(r"\b[A-Z][a-z]{2,}\b", text)
-                 if w.lower() not in _ENTITY_STOPWORDS]
+# Title-Case words that are usually section headers, not names.  Like words
+# that appear only in a heading, they count as entities only when the text
+# wiki-links them or uses them in its prose (once mid-sentence, or twice).
+# Before this, a note headed "# Production" / "## Benchmarks" listed
+# Production and Benchmarks as entities (2026-12-13 audit), and sentence-start
+# words like "Eviction" or "Snapshots" did the same (2026-12-11 smoke test).
+_SECTION_HEADER_WORDS = frozenset("""
+overview introduction intro summary background context motivation goals goal
+conclusion conclusions notes note references reference appendix details
+usage installation install setup configuration config requirements
+prerequisites examples example features feature benchmarks benchmark results
+production staging development testing tests deployment architecture design
+implementation performance eviction caching security monitoring metrics
+escalation escalations snapshots snapshot status changelog roadmap
+troubleshooting limitations license contributing steps decision decisions
+consequences agenda actions risks issues questions tasks todo glossary
+""".split())
+
+_ATX_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t#]*$", re.MULTILINE)
+_TITLE_WORD = re.compile(r"\b[A-Z][a-z]{2,}\b")
+
+
+def _sentence_initial(text: str, start: int) -> bool:
+    """True when the word at *start* opens a line, list item or sentence."""
+    before = text[:start].rstrip(" \t").rstrip("*-+>•#").rstrip(" \t")
+    return not before or before[-1] in ".!?:\n"
+
+
+def _strip_prefix(text: str, prefix: str) -> str:
+    """Remove *prefix* from the start of *text* once, ignoring whitespace differences.
+
+    The chunker puts a chunk's title and heading (or its "A > B" heading
+    path) in front of the body, joined by blank lines or, in word windows, by
+    single spaces.  Only that exact prefix is removed, so body prose that
+    happens to start with a heading word keeps it (Copilot review on #57).
+    """
+    tokens = prefix.split()
+    if not tokens:
+        return text
+    m = re.match(r"\s*" + r"\s+".join(map(re.escape, tokens)) + r"(?=\s|$)", text)
+    return text[m.end():] if m else text
+
+
+def _extract_entities(
+    text: str, headings: Iterable[str] = (), prefix: str = "", atx: bool = True,
+) -> list[str]:
+    """Quoted phrases and capitalised words that look like names.
+
+    *headings* are the chunk's heading texts (its own and its ancestors');
+    *prefix* is the heading text the chunker put in front of the body, which
+    is removed once before counting prose.  With *atx* (direct calls on raw
+    Markdown), ``#`` lines in *text* count as headings too; the chunker
+    passes ``atx=False`` because its chunks hold no ``#`` lines, and word
+    windows flatten newlines, so a ``#`` there does not end at a line break.
+    A word that appears only in headings, or one of the common
+    section-header words, is an entity only if it is wiki-linked
+    (``[[...]]``) or used in the body prose: once mid-sentence or twice.
+    """
+    heads = [h.strip() for h in headings if h and h.strip()]
+    body = text
+    if atx:
+        heads += [h for h in _ATX_HEADING.findall(text) if h.strip()]
+        body = _ATX_HEADING.sub("", text)
+    body = _strip_prefix(body, prefix)
+    heading_words = {w for h in heads for w in _TITLE_WORD.findall(h)}
+    linked = {w for lnk in re.findall(r"\[\[([^\]|]+)", text) for w in _TITLE_WORD.findall(lnk)}
+    mid: dict[str, int] = {}
+    total: dict[str, int] = {}
+    for m in _TITLE_WORD.finditer(body):
+        w = m.group(0)
+        total[w] = total.get(w, 0) + 1
+        if not _sentence_initial(body, m.start()):
+            mid[w] = mid.get(w, 0) + 1
+
+    def keep(w: str) -> bool:
+        if w.lower() in _ENTITY_STOPWORDS:
+            return False
+        if w in heading_words or w.lower() in _SECTION_HEADER_WORDS:
+            return w in linked or mid.get(w, 0) >= 1 or total.get(w, 0) >= 2
+        return True
+
+    entities = re.findall(r'"([^"]{3,40})"', body)
+    entities += [w for w in _TITLE_WORD.findall(text) if keep(w)]
     return list(dict.fromkeys(entities))[:20]
+
+
+def _span_text(text: str, chunk) -> str:
+    """The chunk's span of *text* (line breaks intact), or its content if the span is unusable."""
+    span = chunk.metadata.get("span") or ()
+    if len(span) == 2 and 0 <= span[0] < span[1] <= len(text):
+        return text[span[0]:span[1]]
+    return chunk.content
 
 
 def _split_sections(body: str) -> list[tuple[str, str]]:
@@ -280,6 +368,7 @@ class Chunker:
                     ancestor.append((level, ""))
                     continue
                 full = f"{heading}\n\n{content}".strip() if heading else content.strip()
+                joined = list(pending)
                 if pending:
                     full = "\n\n".join([*pending, full])
                     pending = []
@@ -308,6 +397,17 @@ class Chunker:
                                                 single_id=f"{source}:section:{heading}"))
                 else:
                     chunks.extend(self._windows(full, source, meta, heading, sec))
+                heads = [*joined, *hpath, heading]
+                for c in chunks[n_before:]:
+                    # Read the chunk's span of the section text, not c.content: word
+                    # windows join words with spaces, which hides line starts such as
+                    # "- Snapshots run nightly" (Copilot review on #57).  With
+                    # heading_context the span is the body only (the path is not in it).
+                    prefix = ""
+                    if not self.heading_context and c.start_word == 0:
+                        prefix = "\n\n".join([*joined, heading])  # title + heading open the first chunk
+                    c.metadata["entities"] = _extract_entities(
+                        _span_text(full, c), heads, prefix=prefix, atx=False)
                 kept = len(chunks) > n_before
                 if kept:
                     sections.append(sec)
@@ -319,6 +419,8 @@ class Chunker:
         stripped = body.strip()
         sec = self._section(source, 0, "", stripped)
         chunks = self._windows(stripped, source, meta, "", sec)
+        for c in chunks:  # line starts survive in the original span, not in the window text
+            c.metadata["entities"] = _extract_entities(_span_text(stripped, c), atx=False)
         return chunks, ([sec] if chunks else [])
 
     # ------------------------------------------------------------------
@@ -338,7 +440,7 @@ class Chunker:
             metadata={
                 "frontmatter": meta,
                 "links": _extract_links(content),
-                "entities": _extract_entities(content),
+                "entities": _extract_entities(content, atx=False),
                 "date": meta.get("date"),
                 "tags": meta.get("tags", ""),
                 "section": section,

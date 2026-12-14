@@ -155,7 +155,10 @@ def test_one_document_hit_does_not_display_zero(tmp_path):
     out = _cli("--store", store, "retrieve", "valve")
     assert "only.md" in out.stdout
     assert "score=0.0000 " not in out.stdout
-    assert "score=0.000001 " in out.stdout
+    # A one-document store uses the tiny-store IDF (locus.memory.corpus.TINY_CORPUS_DOCS),
+    # so an exact match scores like a match, not like FTS5's 1e-6 floor.
+    assert "score=0.000001 " not in out.stdout
+    assert "score=0.2877 " in out.stdout
     raw = json.loads(_cli("--store", store, "retrieve", "valve", "--raw").stdout)
     assert raw[0]["doc_path"] == "only.md"
     assert raw[0]["score"] > 0

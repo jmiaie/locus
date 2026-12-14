@@ -44,11 +44,12 @@ hot-context bulletin and the token budget.
 
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Iterator
 
-from .memory.corpus import Corpus
+from .memory.corpus import TINY_CORPUS_DOCS, Corpus
 from .memory.knowledge_graph import TemporalKG
 from .memory.entity_resolver import EntityResolver
 from .retrieval.bm25 import BM25Retriever, ScoredChunk
@@ -86,6 +87,48 @@ __version__ = "1.5.1"
 # Fixed weights appended after intent weights: [structural, recency]
 _STRUCTURAL_WEIGHT  = 1.0
 _RECENCY_WEIGHT     = 0.3
+
+
+#: Largest inline document ``index_text`` accepts (5 MB of UTF-8).
+MAX_INLINE_BYTES = 5 * 1024 * 1024
+
+
+def validate_virtual_path(virtual_path: str) -> str:
+    """Return *virtual_path* if it is a safe relative document key, else raise ValueError.
+
+    Rules (strict on purpose, since the key is chosen by a remote caller):
+    a non-empty string of at most 512 characters, ``/`` separators only, no
+    leading ``/`` or ``~``, no ``:`` (drive letters, URL schemes), no
+    backslash, no control characters, and no empty, ``.`` or ``..`` segment.
+    """
+    if not isinstance(virtual_path, str) or not virtual_path.strip():
+        raise ValueError("virtual_path must be a non-empty relative path such as notes/meeting.md")
+    p = virtual_path
+    if len(p) > 512:
+        raise ValueError("virtual_path is longer than 512 characters")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in p):
+        raise ValueError("virtual_path must not contain control characters")
+    if "\\" in p:
+        raise ValueError("virtual_path must use / as the separator, not a backslash")
+    if p.startswith(("/", "~")) or ":" in p:
+        raise ValueError("virtual_path must be relative: no leading / or ~, no drive letter or scheme")
+    parts = p.split("/")
+    if any(part in ("", ".", "..") or part != part.strip() for part in parts):
+        raise ValueError("virtual_path must not contain empty, . or .. segments or padded names")
+    return p
+
+
+def _recency_damping(doc_count: int) -> float:
+    """Scale for the recency weight: ``doc_count / TINY_CORPUS_DOCS`` below it, else 1.
+
+    Recency ranks documents against each other, so in a store with 1 or 2
+    documents it says almost nothing about relevance; full weight there let
+    it outvote BM25 on near ties.  It still counts (and still shows in
+    provenance), just less, until the store has 3 documents.
+    """
+    if doc_count >= TINY_CORPUS_DOCS:
+        return 1.0
+    return max(doc_count, 1) / TINY_CORPUS_DOCS
 _LINK_POP_WEIGHT    = 0.2
 
 _CACHE_MAX_SIZE     = 256
@@ -135,6 +178,28 @@ def _display_frontmatter(fm: dict) -> dict:
             out[key] = [v for v in items if v]
         else:
             out[key] = value
+    return out
+
+
+def result_metadata(fm: dict) -> dict:
+    """``date`` and ``tags`` from a document's frontmatter, for search results.
+
+    Only keys the document has are returned.  ``tags`` is a list in written
+    order, split the way tag filters split it (``a, b``, ``[a, b]``, ``#a #b``),
+    with quotes and ``#`` removed and case kept.
+    """
+    import re as _re
+    out: dict = {}
+    date = (fm or {}).get("date")
+    if date not in (None, ""):
+        out["date"] = str(date).strip().strip("'\"")
+    raw = (fm or {}).get("tags")
+    if raw not in (None, "", []):
+        items = raw if isinstance(raw, (list, tuple)) else _re.split(r"[,\s]+", str(raw).strip().strip("[]"))
+        tags = [str(t).strip().strip("'\"#") for t in items]
+        tags = list(dict.fromkeys(t for t in tags if t))
+        if tags:
+            out["tags"] = tags
     return out
 
 
@@ -213,6 +278,9 @@ class LocusEngine:
         self.retrieval_mode = mode
         self.rerank_depth = int(rerank_depth)
         self.rerank_alpha = float(rerank_alpha)
+        # Serialises index_text and forget so two replacements of one document
+        # (e.g. concurrent HTTP requests) never interleave corpus and KG writes.
+        self._doc_write_lock = threading.RLock()
 
         # Entity resolver must be initialised before KG (transparent alias lookups)
         self.resolver = EntityResolver(self.store_path / "resolver.sqlite3")
@@ -341,14 +409,62 @@ class LocusEngine:
         self._fire("post_index", result=result)
         return result
 
+    def __getstate__(self) -> dict:
+        # A lock cannot be pickled or deep-copied; a copy gets its own.
+        state = self.__dict__.copy()
+        state.pop("_doc_write_lock", None)
+        return state
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+        self._doc_write_lock = threading.RLock()
+
+    def index_text(self, content: str, virtual_path: str) -> dict:
+        """Index *content* as the document *virtual_path*; no file is read or written.
+
+        For callers that cannot write to this machine's disk, such as a remote
+        agent on the HTTP MCP server.  *virtual_path* must be a relative path
+        (see :func:`validate_virtual_path`) and becomes the document's
+        ``doc_path``: retrieve cites it, and ``forget(virtual_path)`` removes
+        the chunks, the extracted triples and the bulletin entries.  Indexing
+        the same path again replaces the document (unchanged text is skipped).
+        The extension picks the conversion, as for files: ``.md`` (and no
+        extension) is Markdown, ``.txt`` plain text, ``.html``/``.rst``/``.adoc``
+        are converted, code files get no prose triples.  A file indexed from a
+        folder is stored under its path relative to that folder, so the same
+        relative path replaces that document too.
+        """
+        from .memory.formats import convert_text
+        doc_id = validate_virtual_path(virtual_path)
+        if not isinstance(content, str):
+            raise ValueError("content must be a string")
+        if len(content.encode("utf-8", errors="replace")) > MAX_INLINE_BYTES:
+            raise ValueError(f"content is larger than {MAX_INLINE_BYTES} bytes; index it from a file instead")
+        self._fire("pre_index", path=doc_id, pattern=None)
+        triples = 0
+        with self._doc_write_lock:
+            chunks = self.corpus.add_text(content, doc_id)
+            replaced = chunks > 0 or not self.corpus.get_chunks_for_doc(doc_id)
+            if replaced:  # new, changed or emptied text (unchanged text is skipped above)
+                doc = convert_text(content, Path(doc_id).suffix)
+                triples = self.kg.replace_from_text(doc.text if (chunks and doc.prose) else "", doc_id)
+                # The bulletin holds copies of the old chunks' text; drop them so a
+                # prompt never gets the replaced version.
+                self.bulletin.forget_doc(doc_id)
+            self._invalidate_cache()
+        result = {"files": 1, "chunks": chunks, "triples": triples, "doc": doc_id}
+        self._fire("post_index", result=result)
+        return result
+
     def forget(self, doc_path: str) -> dict:
         """Remove a document's chunks, postings and its auto-extracted KG triples."""
         doc_path = self._doc_key(doc_path)
         self._fire("pre_forget", doc_path=doc_path)
-        removed = self.corpus.remove_file(doc_path)
-        triples = self.kg.remove_extracted(doc_path)
-        bulletin = self.bulletin.forget_doc(doc_path)
-        self._invalidate_cache()
+        with self._doc_write_lock:
+            removed = self.corpus.remove_file(doc_path)
+            triples = self.kg.remove_extracted(doc_path)
+            bulletin = self.bulletin.forget_doc(doc_path)
+            self._invalidate_cache()
         result = {"removed_chunks": removed, "removed_triples": triples, "doc": doc_path}
         if bulletin:
             result["removed_bulletin_entries"] = bulletin
@@ -737,7 +853,7 @@ class LocusEngine:
             dated.sort(key=lambda x: x[1], reverse=True)  # newest first; stable -> ties by doc_path
             n = len(dated)
             lists.append(as_signal([(doc, 1.0 - i / max(n, 1)) for i, (doc, _) in enumerate(dated)], "recency"))
-            weights.append(a * _RECENCY_WEIGHT)
+            weights.append(a * _RECENCY_WEIGHT * _recency_damping(self.corpus.doc_count()))
         if "link_pop" in signals:
             pop = self._link_pop.popularity_map()
             mx = max(pop.values()) if pop else 1
@@ -748,7 +864,10 @@ class LocusEngine:
             lists.append(as_signal(ranked, "link_pop"))
             weights.append(a * _LINK_POP_WEIGHT)
 
-        return rrf_fuse(lists, weights=weights, limit=limit)
+        # Keep the BM25 score (list 0) and name every signal that ranked a
+        # chunk: the largest raw score across lists mixed scales (recency's
+        # 1.0 beat BM25's score and hid the BM25 match behind "recency").
+        return rrf_fuse(lists, weights=weights, limit=limit, score_from=0, composite=True)
 
     def stream_retrieve(
         self,
