@@ -4086,3 +4086,20 @@ def test_entities_plain_text_hash_line_is_not_a_heading():
     chunks, _ = Chunker().chunk_text_with_sections(
         "# Controller\nThe Heron team runs nightly.\n", "notes.txt", markdown=False)
     assert "Heron" in chunks[0].metadata["entities"]
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"heading_context": True}, {"chunk_words": 8, "overlap_words": 2}])
+def test_entities_read_line_starts_inside_word_windows(kwargs):
+    from locus.memory.chunker import Chunker
+    note = "# Backup\n\nWe retain seven days\n- Snapshots run nightly on the Heron cluster\n"
+    ents = {e for c in Chunker(**kwargs).chunk_text(note, "b.md") for e in c.metadata["entities"]}
+    assert "Snapshots" not in ents  # a list item starts a line, even after windows join words
+    assert "Heron" in ents
+
+
+def test_entities_plain_text_windows_keep_line_starts():
+    from locus.memory.chunker import Chunker
+    chunks, _ = Chunker().chunk_text_with_sections(
+        "We retain seven days\n- Snapshots run nightly on the Heron cluster\n", "n.txt", markdown=False)
+    ents = set(chunks[0].metadata["entities"])
+    assert "Snapshots" not in ents and "Heron" in ents

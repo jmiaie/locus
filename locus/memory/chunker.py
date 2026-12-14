@@ -159,6 +159,14 @@ def _extract_entities(
     return list(dict.fromkeys(entities))[:20]
 
 
+def _span_text(text: str, chunk) -> str:
+    """The chunk's span of *text* (line breaks intact), or its content if the span is unusable."""
+    span = chunk.metadata.get("span") or ()
+    if len(span) == 2 and 0 <= span[0] < span[1] <= len(text):
+        return text[span[0]:span[1]]
+    return chunk.content
+
+
 def _split_sections(body: str) -> list[tuple[str, str]]:
     """Split body text into (heading, content) pairs at markdown headings."""
     return [(h, c) for h, c, _, _ in _split_sections_tree(body)]
@@ -391,11 +399,15 @@ class Chunker:
                     chunks.extend(self._windows(full, source, meta, heading, sec))
                 heads = [*joined, *hpath, heading]
                 for c in chunks[n_before:]:
-                    if self.heading_context:  # every window starts with the heading path
-                        prefix = " > ".join(hpath) if hpath else heading
-                    else:  # the title and heading open only the section's first chunk
-                        prefix = "\n\n".join([*joined, heading]) if c.start_word == 0 else ""
-                    c.metadata["entities"] = _extract_entities(c.content, heads, prefix=prefix, atx=False)
+                    # Read the chunk's span of the section text, not c.content: word
+                    # windows join words with spaces, which hides line starts such as
+                    # "- Snapshots run nightly" (Copilot review on #57).  With
+                    # heading_context the span is the body only (the path is not in it).
+                    prefix = ""
+                    if not self.heading_context and c.start_word == 0:
+                        prefix = "\n\n".join([*joined, heading])  # title + heading open the first chunk
+                    c.metadata["entities"] = _extract_entities(
+                        _span_text(full, c), heads, prefix=prefix, atx=False)
                 kept = len(chunks) > n_before
                 if kept:
                     sections.append(sec)
@@ -407,6 +419,8 @@ class Chunker:
         stripped = body.strip()
         sec = self._section(source, 0, "", stripped)
         chunks = self._windows(stripped, source, meta, "", sec)
+        for c in chunks:  # line starts survive in the original span, not in the window text
+            c.metadata["entities"] = _extract_entities(_span_text(stripped, c), atx=False)
         return chunks, ([sec] if chunks else [])
 
     # ------------------------------------------------------------------
