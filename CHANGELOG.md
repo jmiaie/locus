@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **YAML block-list tags are indexed and filterable.** The frontmatter reader only kept `key: value` lines, so `tags:` followed by `- name` stored an empty tag string and tag filters returned nothing. Block lists (indented or not), flow lists, quoted items, mixed-case keys, and comma-separated multi-word tags now survive indexing. Tag filters, `locus_retrieve` hit metadata, `explain`, CLI `--tag`, MCP and HTTP all read the same parsed tags. Re-index (or `sync`) an existing store to pick up block-list tags that were stored empty.
+- **Reworded questions whose distinctive words are absent from the corpus can still match.** Default BM25 (CLI, MCP, HTTP) expands a query word or phrase that does not occur in the corpus with a small built-in synonym list, and only adds synonyms the corpus actually uses. Queries whose words already match are unchanged. No model, no network, no new dependency. Dense re-rank stays opt-in: it only reorders the BM25 candidate pool, so it cannot recover a paraphrase BM25 never retrieved.
+
 ---
 
 ## [1.6.0] - 2026-12-14

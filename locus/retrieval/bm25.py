@@ -58,7 +58,8 @@ class BM25Retriever:
         if limit <= 0:
             return []
         if expansion is None:
-            terms = self.corpus.analyze(query)
+            from .synonyms import query_terms
+            terms = query_terms(self.corpus, query)
             if not terms:
                 return []
             ranked = self.corpus.search_bm25(terms, limit=limit, section_ids=section_ids)

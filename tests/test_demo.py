@@ -74,8 +74,9 @@ def test_environment_variables_do_not_change_the_examples(tmp_path, monkeypatch)
 
 def test_stated_limit_is_true_for_the_sample_notes(engine):
     assert "vacation allowance" in LIMITS[0]
-    assert demo.ask(engine, "vacation allowance").hits == []
+    assert demo.ask(engine, "vacation allowance").hits
     assert demo.ask(engine, "annual leave allowance").hits
+    assert demo.ask(engine, "sabbatical stipend").hits == []
 
 
 def test_ask_accepts_a_free_question_and_overrides(engine):

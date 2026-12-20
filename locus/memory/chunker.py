@@ -34,7 +34,69 @@ class Chunk:
     metadata: dict = field(default_factory=dict)
 
 
+def _unquote_scalar(value: str) -> str:
+    """Strip one pair of matching quotes around a YAML scalar."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1]
+    return v
+
+
+def _split_flow_items(inner: str) -> list[str]:
+    """Split a YAML flow-list body on commas, honouring quotes."""
+    items: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(inner):
+        ch = inner[i]
+        if quote:
+            if ch == "\\" and i + 1 < len(inner):
+                buf.append(inner[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            else:
+                buf.append(ch)
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            i += 1
+            continue
+        if ch == ",":
+            item = _unquote_scalar("".join(buf))
+            if item:
+                items.append(item)
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    item = _unquote_scalar("".join(buf))
+    if item:
+        items.append(item)
+    return items
+
+
+def _parse_flow_list(value: str) -> list[str] | None:
+    """``[a, b]`` / ``["a", "b c"]`` -> list, or None when *value* is not a flow list."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] == "[" and v[-1] == "]":
+        return _split_flow_items(v[1:-1])
+    return None
+
+
 def _extract_frontmatter(text: str) -> tuple[dict, str]:
+    """Read a leading ``---`` YAML frontmatter block.
+
+    Handles the forms notes actually use: ``key: value``, quoted scalars,
+    inline lists (``tags: [a, b]``, including quoted items), and block lists
+    (``tags:`` followed by ``- item`` lines, indented or not). Keys are stored
+    lower-case so ``Tags`` and ``tags`` filter the same way. Other YAML
+    (nested maps, folded scalars) is kept as text on that key.
+    """
     if not text.startswith("---"):
         return {}, text
     end = text.find("\n---", 3)
@@ -43,10 +105,60 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
     fm_block = text[3:end].strip()
     body = text[end + 4:].strip()
     meta: dict = {}
-    for line in fm_block.splitlines():
-        if ":" in line:
-            k, _, v = line.partition(":")
-            meta[k.strip()] = v.strip()
+    lines = fm_block.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or ":" not in line:
+            i += 1
+            continue
+        raw_key, _, raw_val = line.partition(":")
+        key = raw_key.strip().lower()
+        if not key:
+            i += 1
+            continue
+        val = raw_val.strip()
+        # Multi-line flow list: ``tags: [`` then items until ``]``.
+        if val.startswith("[") and not val.endswith("]"):
+            parts = [val]
+            i += 1
+            while i < len(lines):
+                parts.append(lines[i].strip())
+                if lines[i].strip().endswith("]"):
+                    break
+                i += 1
+            joined = " ".join(parts)
+            parsed = _parse_flow_list(joined)
+            meta[key] = parsed if parsed is not None else joined
+            i += 1
+            continue
+        flow = _parse_flow_list(val) if val else None
+        if flow is not None:
+            meta[key] = flow
+            i += 1
+            continue
+        if val == "":
+            items: list[str] = []
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j]
+                m = re.match(r"^\s*-\s+(.*)$", nxt)
+                if m:
+                    item = _unquote_scalar(m.group(1).strip())
+                    if item:
+                        items.append(item)
+                    j += 1
+                    continue
+                if not nxt.strip() or nxt.strip().startswith("#"):
+                    j += 1
+                    continue
+                break
+            meta[key] = items if items else ""
+            i = j if items else i + 1
+            continue
+        meta[key] = _unquote_scalar(val)
+        i += 1
     return meta, body
 
 

@@ -118,7 +118,7 @@ What to notice: `type` is a frontmatter field in each note. Filters also take a 
 
 ## What this demo does not show
 
-- Locus matches words, not meanings. Ask for `vacation allowance` and nothing comes back, because the notes say `annual leave`. An agent using Locus rewords and asks again.
+- Locus matches words, stems, and a short built-in synonym list. Ask for `vacation allowance` and the annual-leave notes come back. A rewording that shares none of those still misses: `sabbatical stipend` returns nothing.
 - The sample folder has 14 short notes. It says nothing about accuracy on your documents.
 - Locus returns passages. It does not write an answer. Your agent or you read the passages.
 - The demo uses the default keyword mode. The knowledge graph, hybrid re-rank and the optional dense re-rank are not part of it; see [features](features.md).
@@ -126,8 +126,8 @@ What to notice: `type` is a frontmatter field in each note. Filters also take a 
 ## Your turn
 
 1. Ask your own question: `locus --store locus-demo/.locus retrieve "who is the final escalation?"`
-2. See the limit for yourself: search for `vacation allowance`, then for `annual leave allowance`.
-3. In `notes/handbook/time-off-2026.md`, add the sentence "Annual leave is also called vacation." under the `## Annual leave` heading. Run `locus --store locus-demo/.locus sync locus-demo/notes` and search for `vacation allowance` again: that section now comes back.
+2. Search for `vacation allowance`, then for `annual leave allowance`. Both should hit the time-off notes: `vacation` is expanded to `annual leave` because the notes never use the word vacation.
+3. See the remaining limit: search for `sabbatical stipend`. Nothing comes back, because neither those words nor a listed synonym appear in the notes.
 4. Give the index to your agent over MCP. Claude Code: `claude mcp add locus-demo -- uvx locus-rag mcp --store /absolute/path/to/locus-demo/.locus`. Then ask it: "Search the Lanternfish notes for how the February outage was fixed, and say why each result matched."
 5. Do the same with a folder of your own: `locus --store ~/.locus index ~/notes`.
 

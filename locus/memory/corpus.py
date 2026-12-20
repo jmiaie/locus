@@ -1435,7 +1435,7 @@ class Corpus:
     def term_chunk_frequency(self, term: str) -> int:
         """Number of chunks containing *term* (document frequency)."""
         term = self.index_term(term)
-        with self._conn() as conn:
+        with self._read_conn() as conn:
             if self.backend == "fts5":
                 row = conn.execute("SELECT doc FROM chunk_fts_row WHERE term = ?", (term,)).fetchone()
                 return int(row[0]) if row else 0

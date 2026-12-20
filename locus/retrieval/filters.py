@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any, Callable, Iterable, Mapping, Optional
 
-__all__ = ["MetadataFilter", "parse_tags", "META_OPS"]
+__all__ = ["MetadataFilter", "parse_tags", "split_tags", "frontmatter_get", "META_OPS"]
 
 META_OPS = ("eq", "ne", "in", "nin", "gt", "gte", "lt", "lte", "contains", "exists")
 _KEYS = {"path", "exclude_path", "type", "tags", "tags_any", "date_from", "date_to", "as_of", "meta"}
@@ -52,14 +52,122 @@ def _tuple(v: Any) -> tuple[str, ...]:
     return tuple(str(x) for x in v)
 
 
+def frontmatter_get(fm: Mapping[str, Any] | None, key: str, default: Any = None) -> Any:
+    """Frontmatter value for *key*, matching the key case-insensitively."""
+    if not fm:
+        return default
+    if key in fm:
+        return fm[key]
+    want = key.lower()
+    for k, v in fm.items():
+        if str(k).lower() == want:
+            return v
+    return default
+
+
+def _unquote_tag(item: str) -> str:
+    t = str(item).strip()
+    if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
+        t = t[1:-1].strip()
+    return t.lstrip("#").strip()
+
+
+def _split_quoted_commas(text: str) -> list[str]:
+    """Split on commas that are not inside quotes."""
+    items: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and i + 1 < len(text):
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+            else:
+                buf.append(ch)
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+            i += 1
+            continue
+        if ch == ",":
+            items.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    items.append("".join(buf).strip())
+    return [x for x in items if x]
+
+
+def split_tags(raw: Any) -> list[str]:
+    """Frontmatter tags in written order, case kept, quotes and ``#`` removed.
+
+    Accepts a list, a YAML flow list (``[a, b]``, quoted items allowed), a
+    comma-separated string (``a, b``, including multi-word tags such as
+    ``curtain wall``), or hash / space-separated tags (``#a #b``). Duplicate
+    tags (case-insensitive) are dropped.
+    """
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        out: list[str] = []
+        seen: set[str] = set()
+        for part in raw:
+            if isinstance(part, (list, tuple, set)):
+                items = split_tags(part)
+            elif isinstance(part, str) and (
+                "," in part or part.strip().startswith("[") or part.strip().startswith("#")
+            ):
+                # Filter values may arrive as one string ("x, y") inside a list.
+                items = split_tags(part)
+            else:
+                tag = _unquote_tag(part)
+                items = [tag] if tag else []
+            for tag in items:
+                key = tag.lower()
+                if key not in seen:
+                    seen.add(key)
+                    out.append(tag)
+        return out
+    text = str(raw).strip()
+    if not text or text == "[]":
+        return []
+    if text.startswith("[") and text.endswith("]"):
+        items = _split_quoted_commas(text[1:-1])
+    elif "," in text:
+        items = _split_quoted_commas(text)
+    else:
+        items = [p for p in re.split(r"\s+", text) if p]
+    out = []
+    seen = set()
+    expanded: list[str] = []
+    for item in items:
+        # ``a, b #c`` is a comma list whose second item still carries a hash tag.
+        if "#" in item and not (item.startswith("'") or item.startswith('"')):
+            expanded.extend(p for p in re.split(r"\s+", item) if p)
+        else:
+            expanded.append(item)
+    for item in expanded:
+        tag = _unquote_tag(item)
+        if not tag:
+            continue
+        key = tag.lower()
+        if key not in seen:
+            seen.add(key)
+            out.append(tag)
+    return out
+
+
 def parse_tags(raw: Any) -> set[str]:
     """Frontmatter tags (``a, b`` / ``[a, b]`` / ``#a #b`` / list) -> lower-case set."""
-    if raw is None:
-        return set()
-    if isinstance(raw, (list, tuple, set)):
-        return set().union(*(parse_tags(x) for x in raw)) if raw else set()
-    items = re.split(r"[,\s]+", str(raw).strip().strip("[]"))
-    return {t.strip().strip("'\"#").lower() for t in items if t.strip().strip("'\"#")}
+    return {t.lower() for t in split_tags(raw)}
 
 
 def _date(v: Any) -> Optional[str]:
@@ -212,16 +320,16 @@ class MetadataFilter:
             return False
         if self.exclude_path and any(fnmatchcase(p, g) for g in self.exclude_path):
             return False
-        if self.doc_type and str(fm.get("type", "")).strip().lower() not in self.doc_type:
+        if self.doc_type and str(frontmatter_get(fm, "type", "")).strip().lower() not in self.doc_type:
             return False
         if self.tags or self.tags_any:
-            have = parse_tags(fm.get("tags"))
+            have = parse_tags(frontmatter_get(fm, "tags"))
             if self.tags and not set(self.tags) <= have:
                 return False
             if self.tags_any and not (set(self.tags_any) & have):
                 return False
         if self.date_from or self.date_to:
-            d = _date(fm.get("date"))
+            d = _date(frontmatter_get(fm, "date"))
             if d is None:
                 return False
             if self.date_from and d < self.date_from:
@@ -229,14 +337,14 @@ class MetadataFilter:
             if self.date_to and d[: len(self.date_to)] > self.date_to:
                 return False
         if self.as_of:
-            start = _date(fm.get("effective")) or _date(fm.get("date"))
+            start = _date(frontmatter_get(fm, "effective")) or _date(frontmatter_get(fm, "date"))
             if start is not None and start > self.as_of:
                 return False
             for other in superseded_by(p):
-                o_start = _date(other.get("effective")) or _date(other.get("date"))
+                o_start = _date(frontmatter_get(other, "effective")) or _date(frontmatter_get(other, "date"))
                 if o_start is not None and o_start <= self.as_of:
                     return False
         for name, cond in self.meta:
-            if not _meta_match(fm.get(name), json.loads(cond)):
+            if not _meta_match(frontmatter_get(fm, name), json.loads(cond)):
                 return False
         return True
