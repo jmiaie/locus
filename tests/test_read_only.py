@@ -1,5 +1,6 @@
 """Read-only mode: --read-only / LOCUS_MCP_READ_ONLY=1 / LocusEngine(read_only=True)."""
 
+import gc
 import hashlib
 import json
 import os
@@ -310,6 +311,7 @@ def test_toc_retrieval_works_read_only(tmp_path, docs):
 
 def test_older_stores(store):
     """No annotations file yet: nothing recorded. No index metadata: refused with the way out."""
+    gc.collect()  # Windows cannot delete a database that a connection still has open
     (store / "annotations.sqlite3").unlink()
     e = LocusEngine(store_path=store, read_only=True)
     assert e.status()["annotations"]["total_annotations"] == 0

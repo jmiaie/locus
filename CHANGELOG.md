@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+---
+
+## [1.7.0] - 2026-12-21
+
+Minor release. Every search hit cites its source lines and the SHA-256 of the file as indexed, and `--read-only` starts a server that cannot change its store. Code and stores from 1.6.0 keep working. Why 1.7.0: it adds output fields and an option, and removes nothing.
+
 ### Upgrade notes
 
 - **Run `locus index <folder>` once to get line numbers on an existing store.** Hashes appear at once, because the store already had them. Line numbers are worked out while a file is chunked, so they are `null` until then. That run fills them in for unchanged files without rebuilding anything: ids, search postings and extracted facts stay as they are, and `chunks` still counts 0 for them. Until it has run, a store from 1.6 also opens fine with `--read-only`.
