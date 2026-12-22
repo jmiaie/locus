@@ -46,6 +46,10 @@ The smoke test checks the following with `--network=none`:
 - clean stop;
 - installing the offline bundle.
 
+**Search only.** Set `LOCUS_MCP_READ_ONLY=1` to serve an index that callers cannot change. Build it first with a
+writable run (`locus index /docs`), then mount `/data` read-only (`-v locus-data:/data:ro`). Index again from the
+writable side whenever the documents change; the server picks it up. See [read-only mode](tools.md#read-only-mode).
+
 **Construction demo.** [`examples/construction/`](../examples/construction/) has 24 **synthetic** project documents:
 specs with revisions, RFIs, submittals, change orders, permits, a lease and OAC minutes. It also has 21
 labelled questions (`python examples/construction/demo.py`). Results are R@5 0.952 overall, and 1.000 on

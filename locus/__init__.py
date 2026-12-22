@@ -1,3 +1,4 @@
+from ._sqlite import ReadOnlyStoreError
 from .core import LocusEngine, __version__
 from .async_core import AsyncLocusEngine
 from .hooks import LocusHooks
@@ -23,6 +24,7 @@ __all__ = [
     "DocSimilarity", "CorpusDiff", "AnnotationStore", "RelevanceFeedback",
     "LocusCluster", "LocusWatcher", "LocusEval",
     "OMPABridge", "GitHubBridge", "LocusDoctor", "KGExporter",
+    "ReadOnlyStoreError",
     "LocusReranker", "RerankerWeights", "ContextPacker", "PackedContext",
     "__version__",
 ]

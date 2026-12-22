@@ -10,7 +10,6 @@ nudges results toward recent content without dominating relevance signals.
 
 import logging
 import math
-import sqlite3
 from datetime import datetime, timezone
 
 from ..memory.corpus import Corpus
@@ -62,7 +61,7 @@ class RecencyRetriever:
             return 0.5
 
     def _doc_dates(self) -> list[tuple[str, str | None]]:
-        with sqlite3.connect(self.corpus.db_path) as conn:
+        with self.corpus._conn() as conn:
             rows = conn.execute(
                 "SELECT doc_path, indexed_at FROM doc_stats ORDER BY doc_path"
             ).fetchall()

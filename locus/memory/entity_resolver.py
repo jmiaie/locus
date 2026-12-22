@@ -14,6 +14,8 @@ import logging
 import sqlite3
 from pathlib import Path
 
+from .._sqlite import connect
+
 logger = logging.getLogger(__name__)
 
 _SCHEMA = """
@@ -39,17 +41,20 @@ def _similarity(a: str, b: str) -> float:
 
 
 class EntityResolver:
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, read_only: bool = False):
         self.db_path = str(db_path)
+        self.read_only = read_only
         self._cache: dict[str, str] = {}
         self._init_db()
 
     def _init_db(self) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        if self.read_only:
+            return
+        with self._conn() as conn:
             conn.executescript(_SCHEMA)
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        return connect(self.db_path, self.read_only, _SCHEMA)
 
     def resolve(self, entity: str) -> str:
         """Return the canonical name for entity, or entity itself if unknown."""

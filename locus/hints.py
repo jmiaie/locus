@@ -21,6 +21,7 @@ TEXT_LIKE_EXTENSIONS = DEFAULT_EXTENSIONS
 
 EMPTY_STORE_CLI = "The store is empty; run: locus index <folder>"
 EMPTY_STORE_MCP = "store is empty, call locus_index first"
+EMPTY_STORE_READ_ONLY = "store is empty, and this server is read-only: build it from a shell with locus index <folder>"
 NO_MATCH_CLI = "Try fewer or different words."
 
 _SCAN_LIMIT = 20000

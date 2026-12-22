@@ -26,6 +26,10 @@ Security defaults:
 Tool profiles work as in the stdio server: ``core`` by default, every tool
 with ``--profile full`` or ``LOCUS_MCP_PROFILE=full``.
 
+``--read-only`` (or ``LOCUS_MCP_READ_ONLY=1``) also works as in the stdio
+server. Here the engine carries it: a server built on a ``read_only`` engine
+lists and runs only the tools that change nothing.
+
 Zero external dependencies — uses stdlib http.server only.
 
 Usage:
@@ -47,8 +51,8 @@ import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from ..core import LocusEngine, __version__
-from .tools import profile_tools, resolve_profile
+from ..core import LocusEngine, ReadOnlyStoreError, __version__
+from .tools import READ_ONLY_ENV, resolve_profile, resolve_read_only
 
 logger = logging.getLogger(__name__)
 
@@ -205,7 +209,7 @@ def _build_handler(
                 self._send_json({
                     "tools": [
                         {"name": t["name"], "description": t["description"]}
-                        for t in _list_tools(self._profile)["tools"]
+                        for t in _list_tools(self._profile, self._engine.read_only)["tools"]
                     ]
                 })
             else:
@@ -289,7 +293,7 @@ def _dispatch(request: dict, engine: LocusEngine, profile: str | None = None) ->
                 "serverInfo": {"name": "locus-http", "version": __version__},
             }
         elif method == "tools/list":
-            result = _list_tools(profile)
+            result = _list_tools(profile, engine.read_only)
         elif method == "tools/call":
             tool_result = _call_tool(
                 params.get("name", ""), params.get("arguments", {}), engine=engine, profile=profile
@@ -364,8 +368,13 @@ def make_server(
     rest. Each socket read times out after ``timeout`` seconds, bodies larger
     than ``max_body`` bytes are refused, and at most ``max_concurrent``
     requests run at once.
+
+    A read-only server is one built on ``LocusEngine(read_only=True)``. With
+    ``LOCUS_MCP_READ_ONLY`` set, a writable engine raises ValueError.
     """
     profile = resolve_profile(profile)
+    if resolve_read_only() and not engine.read_only:
+        raise ValueError(f"{READ_ONLY_ENV} is set, but the engine was opened writable; pass read_only=True to it")
     if not is_loopback(host) and not token:
         raise ValueError(
             f"Refusing to bind {host!r} without a token: pass --token for any "
@@ -409,7 +418,7 @@ def serve(
     profile: str | None = None,
 ) -> None:
     """Start the HTTP server (blocking)."""
-    from .server import profile_startup_hint
+    from .server import profile_startup_hint, read_only_startup_hint
     server = make_server(
         engine, host=host, port=port, token=token, cors_origin=cors_origin, profile=profile
     )
@@ -418,6 +427,8 @@ def serve(
     hint = profile_startup_hint(server.locus_profile)
     if hint:
         logger.info(hint)
+    if engine.read_only:
+        logger.info(read_only_startup_hint(server.locus_profile))
     if token:
         logger.info("Auth enabled — Bearer token required")
     try:
@@ -436,25 +447,27 @@ if __name__ == "__main__":
     parser.add_argument("--token", default=None, help="Bearer token (required for non-loopback hosts)")
     parser.add_argument("--cors-origin", default=None, help="Allowed browser origin (CORS off by default)")
     from .rerank import make_reranker, resolve_rerank, set_mode, startup_hint
-    from .server import add_profile_argument, add_rerank_argument
+    from .server import add_profile_argument, add_read_only_argument, add_rerank_argument
     add_profile_argument(parser)
     add_rerank_argument(parser)
+    add_read_only_argument(parser)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
     try:
         set_mode(resolve_rerank(args.rerank))
+        read_only = resolve_read_only(args.read_only)
     except (ValueError, RuntimeError) as e:
         parser.exit(2, f"error: {e}\n")
     try:
         if startup_hint():
             logger.info(startup_hint())
         serve(
-            LocusEngine(store_path=args.store, reranker=make_reranker()),
+            LocusEngine(store_path=args.store, reranker=make_reranker(), read_only=read_only),
             host=args.host,
             port=args.port,
             token=args.token,
             cors_origin=args.cors_origin,
             profile=args.profile,
         )
-    except ValueError as e:
+    except (ValueError, ReadOnlyStoreError) as e:
         parser.exit(2, f"error: {e}\n")

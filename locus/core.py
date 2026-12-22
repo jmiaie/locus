@@ -49,6 +49,7 @@ import time
 from pathlib import Path
 from typing import Iterator
 
+from ._sqlite import ReadOnlyStoreError
 from .memory.corpus import TINY_CORPUS_DOCS, Corpus
 from .memory.knowledge_graph import TemporalKG
 from .memory.entity_resolver import EntityResolver
@@ -240,6 +241,7 @@ class LocusEngine:
         contextual: bool | None = None,
         toc: bool | None = None,
         context_hook=None,
+        read_only: bool = False,
     ):
         """
         chunking: chunk size/overlap/heading-context/boundary options (see
@@ -268,10 +270,19 @@ class LocusEngine:
         ``retrieve`` use it unless a call passes ``toc=False``. ``None``
         leaves the stored tree alone and keeps flat BM25 as the retrieve
         default. See :mod:`locus.retrieval.toc`.
+        read_only: open an existing store without changing it. Its databases
+        are opened with SQLite's ``mode=ro``, methods that write raise
+        :class:`ReadOnlyStoreError`, and index settings are the store's own
+        (``index_backend``, ``analyzer``, ``chunking``, ``contextual`` and the
+        building side of ``toc`` are ignored). A missing store, or one that
+        needs an upgrade first, raises :class:`ReadOnlyStoreError`. When another
+        process re-indexes the store, the next :meth:`retrieve` sees it.
         """
         # A leading ~ is expanded here: Windows cmd, older PowerShell and MCP client configs pass it through literally.
         self.store_path = expand_home(store_path)
-        self.store_path.mkdir(parents=True, exist_ok=True)
+        self.read_only = bool(read_only)
+        if not self.read_only:
+            self.store_path.mkdir(parents=True, exist_ok=True)
         mode = retrieval_mode or _default_mode()
         if mode not in RETRIEVAL_MODES:
             raise ValueError(f"retrieval_mode must be one of {RETRIEVAL_MODES}, got {mode!r}")
@@ -283,12 +294,12 @@ class LocusEngine:
         self._doc_write_lock = threading.RLock()
 
         # Entity resolver must be initialised before KG (transparent alias lookups)
-        self.resolver = EntityResolver(self.store_path / "resolver.sqlite3")
+        self.resolver = EntityResolver(self.store_path / "resolver.sqlite3", read_only=self.read_only)
 
         self.corpus = Corpus(
             self.store_path / "corpus", section_aware=True, backend=index_backend, analyzer=analyzer,
             chunking=chunking, follow_symlinks=follow_symlinks,
-            contextual=contextual, toc=toc, context_hook=context_hook,
+            contextual=contextual, toc=toc, context_hook=context_hook, read_only=self.read_only,
         )
         self.contextual = self.corpus.contextual
         # Retrieve uses the tree only when this engine was asked to (toc=True)
@@ -304,10 +315,12 @@ class LocusEngine:
         self.temporal_depth = int(temporal_depth)
         if self.temporal_depth < 1:
             raise ValueError("temporal_depth must be >= 1")
-        self.kg = TemporalKG(str(self.store_path / "kg.sqlite3"), resolver=self.resolver)
+        self.kg = TemporalKG(str(self.store_path / "kg.sqlite3"), resolver=self.resolver,
+                             read_only=self.read_only)
         self.bulletin = ContextBulletin(
             archive_path=self.store_path / "archive",
             db_path=self.store_path / "bulletin.sqlite3",
+            read_only=self.read_only,
         )
         self.budget = ContextBudget()
 
@@ -325,14 +338,55 @@ class LocusEngine:
         self._expander = QueryExpander(self.kg, self.resolver)
         self._similarity = DocSimilarity(self.corpus)
         self._diff = CorpusDiff(self.corpus)
-        self.annotations = AnnotationStore(self.store_path / "annotations.sqlite3")
-        self.feedback = RelevanceFeedback(self.store_path / "feedback.sqlite3")
+        self.annotations = AnnotationStore(self.store_path / "annotations.sqlite3", read_only=self.read_only)
+        self.feedback = RelevanceFeedback(self.store_path / "feedback.sqlite3", read_only=self.read_only)
         self._reranker.feedback = self.feedback
 
         # Query result cache — invalidated on corpus changes
         self._query_cache: dict[str, list[ScoredChunk]] = {}
         self._cache_hits: int = 0
         self._cache_misses: int = 0
+        self._disk_state = self._read_disk_state()
+
+    # ------------------------------------------------------------------
+    # Read-only mode
+    # ------------------------------------------------------------------
+
+    def _require_writable(self, operation: str) -> None:
+        if self.read_only:
+            raise ReadOnlyStoreError(f"{operation} changes the store, and this engine is read-only")
+
+    def _read_disk_state(self) -> tuple:
+        """Modification time and size of each database file (read-only engines only)."""
+        if not self.read_only:
+            return ()
+        state = []
+        for name in ("corpus/corpus.sqlite3", "kg.sqlite3", "resolver.sqlite3", "bulletin.sqlite3"):
+            try:
+                st = (self.store_path / name).stat()
+                state.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                state.append(None)
+        return tuple(state)
+
+    def refresh(self) -> bool:
+        """Drop everything held in memory if another process changed the store.
+
+        A read-only engine never indexes, so its store is always updated from
+        outside, and its result cache would otherwise serve the old version for
+        as long as the process runs. Costs four ``stat`` calls. Does nothing on
+        a writable engine. Returns True when something was dropped.
+        """
+        state = self._read_disk_state()
+        if state == self._disk_state:
+            return False
+        self.corpus.reload()
+        self.contextual = self.corpus.contextual
+        self.resolver._cache.clear()
+        self.bulletin._load()
+        self._invalidate_cache()
+        self._disk_state = state
+        return True
 
     # ------------------------------------------------------------------
     # Indexing
@@ -350,6 +404,7 @@ class LocusEngine:
         A hook implies contextual indexing unless ``contextual=False``.
         Changing a flag clears checksums when the store already has documents.
         """
+        self._require_writable("set_index_options")
         kwargs = {}
         if contextual is not None:
             kwargs["contextual"] = contextual
@@ -381,6 +436,7 @@ class LocusEngine:
         never touched.  Returns counts of files, chunks added and KG triples
         extracted in this call.
         """
+        self._require_writable("index")
         path = expand_home(path)
         self._fire("pre_index", path=str(path), pattern=pattern)
         if path.is_file():
@@ -435,6 +491,7 @@ class LocusEngine:
         relative path replaces that document too.
         """
         from .memory.formats import convert_text
+        self._require_writable("index_text")
         doc_id = validate_virtual_path(virtual_path)
         if not isinstance(content, str):
             raise ValueError("content must be a string")
@@ -458,6 +515,7 @@ class LocusEngine:
 
     def forget(self, doc_path: str) -> dict:
         """Remove a document's chunks, postings and its auto-extracted KG triples."""
+        self._require_writable("forget")
         doc_path = self._doc_key(doc_path)
         self._fire("pre_forget", doc_path=doc_path)
         with self._doc_write_lock:
@@ -473,6 +531,7 @@ class LocusEngine:
 
     def sync(self, path: str | Path, pattern: str | None = None) -> dict:
         """Drop every indexed document and re-index *path* from scratch."""
+        self._require_writable("sync")
         for doc in self.corpus.list_docs():
             self.corpus.remove_file(doc)
             self.kg.remove_extracted(doc)
@@ -485,6 +544,7 @@ class LocusEngine:
         Clean re-index / migration path, e.g. ``reindex(backend="fts5")``
         after upgrading a store created by Locus <= 1.0.0.
         """
+        self._require_writable("reindex")
         result = self.corpus.rebuild_index(backend=backend, analyzer=analyzer)
         self._invalidate_cache()
         return result
@@ -567,9 +627,15 @@ class LocusEngine:
 
         signals (hybrid only): subset of ``RERANK_SIGNALS`` to use; all by default.
 
+        Each result's ``citation`` holds its source path, line range and the
+        SHA-256 of the indexed version of the file (``Corpus.citations``).
+
         Results are cached in memory by all arguments that affect ranking and
         invalidated on index/forget/sync.  Ordering is deterministic.
         """
+        if track:
+            self._require_writable("track=True")
+        self.refresh()
         if mode is None:
             mode = "hybrid" if as_of else self.retrieval_mode
         if mode not in RETRIEVAL_MODES:
@@ -650,6 +716,8 @@ class LocusEngine:
             else:
                 fetch = base
             fused = self._apply_filter(fetch, limit, mfilter) if mfilter else fetch(limit)
+            for hit, citation in zip(fused, self.corpus.citations(fused)):
+                hit.citation = citation
             if use_cache:
                 if len(self._query_cache) >= _CACHE_MAX_SIZE:
                     oldest = next(iter(self._query_cache))
@@ -752,6 +820,7 @@ class LocusEngine:
 
     def _track(self, chunks: list[ScoredChunk], label: str = "") -> None:
         """Record retrieved chunks in the bulletin and token budget (writes)."""
+        self._require_writable("track=True")
         total_tokens = 0
         for chunk in chunks:
             self.bulletin.record_hit(
@@ -892,6 +961,9 @@ class LocusEngine:
         budget are recorded for chunks actually yielded (otherwise streaming is
         read-only). Results are not stored in the retrieve cache.
         """
+        if track:
+            self._require_writable("track=True")
+        self.refresh()
         retriever = StreamingRetriever(config)
         retriever._start_time = time.perf_counter()
         seen: set[str] = set()
@@ -1092,6 +1164,7 @@ class LocusEngine:
         valid_to: str = None,
         source: str = None,
     ) -> dict:
+        self._require_writable("add_fact")
         self._fire("pre_add_fact", subject=subject, predicate=predicate, object_=object_)
         self.kg.add_triple(
             subject, predicate, object_,
@@ -1124,6 +1197,7 @@ class LocusEngine:
 
     def add_alias(self, alias: str, canonical: str) -> dict:
         """Register alias → canonical so both resolve to the same KG entity."""
+        self._require_writable("add_alias")
         self.resolver.add_alias(alias, canonical)
         return {"alias": alias, "canonical": canonical}
 
@@ -1221,6 +1295,8 @@ class LocusEngine:
             "doc_path": chunk.doc_path,
             "section": chunk.metadata.get("section", ""),
             "content_preview": chunk.content[:300],
+            "citation": self.corpus.citations(
+                [ScoredChunk(chunk_id, chunk.doc_path, 0.0, chunk.content, "")])[0],
             "entities_in_chunk": chunk.metadata.get("entities", []),
             "links_in_chunk": chunk.metadata.get("links", []),
             "frontmatter": fm,
@@ -1460,6 +1536,7 @@ class LocusEngine:
 
     def annotate(self, chunk_id: str, label: str, note: str | None = None) -> dict:
         """Attach a label (and optional note) to a chunk."""
+        self._require_writable("annotate")
         self.annotations.annotate(chunk_id, label, note)
         return {"chunk_id": chunk_id, "label": label, "note": note}
 
@@ -1473,11 +1550,13 @@ class LocusEngine:
 
     def mark_relevant(self, chunk_id: str, query: str) -> dict:
         """Mark *chunk_id* as relevant for *query*; boosts future reranking."""
+        self._require_writable("mark_relevant")
         self.feedback.mark(chunk_id, query, relevant=True)
         return {"chunk_id": chunk_id, "query": query, "signal": "relevant"}
 
     def mark_irrelevant(self, chunk_id: str, query: str) -> dict:
         """Mark *chunk_id* as irrelevant for *query*; penalises future reranking."""
+        self._require_writable("mark_irrelevant")
         self.feedback.mark(chunk_id, query, relevant=False)
         return {"chunk_id": chunk_id, "query": query, "signal": "irrelevant"}
 
@@ -1569,6 +1648,7 @@ class LocusEngine:
         }
 
     def wrap_up(self) -> dict:
+        self._require_writable("wrap_up")
         archived = self.bulletin.tick()
         return {
             "archived_entries": archived,
@@ -1582,6 +1662,7 @@ class LocusEngine:
             # Which store answered: a client that sends its own store_path can
             # otherwise read an empty store and not know why.
             "store_path": str(self.store_path.resolve()),
+            "read_only": self.read_only,
             "retrieval_mode": self.retrieval_mode,
             "corpus": self.corpus.stats(),
             "kg": self.kg.stats(),

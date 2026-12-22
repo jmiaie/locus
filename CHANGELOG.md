@@ -7,6 +7,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **Run `locus index <folder>` once to get line numbers on an existing store.** Hashes appear at once, because the store already had them. Line numbers are worked out while a file is chunked, so they are `null` until then. That run fills them in for unchanged files without rebuilding anything: ids, search postings and extracted facts stay as they are, and `chunks` still counts 0 for them. Until it has run, a store from 1.6 also opens fine with `--read-only`.
+- **The `sections` table gains two columns** (`line_start`, `line_end`), added when the store is first opened writable. Locus 1.6.0 can still read and index such a store.
+
+### Added
+- **Every search hit has a `citation`: source path, line range and SHA-256 of the file.** `locus_retrieve`, `locus_retrieve_read`, `locus_multi_retrieve`, `locus_cluster_retrieve`, `locus_explain` and `locus retrieve --raw` return `{"path", "line_start", "line_end", "content_sha256", "indexed_at", "basis"}` with each result, and in Python it is `ScoredChunk.citation`. With `parent`, each entry of `spans` also has its own `line_start` and `line_end`. Why: a workflow log that keeps only a path cannot prove later which text an agent was given, because the note may have been edited since. The names are the ones OMPA's citations use, so one reader handles both. All existing fields are unchanged.
+  - **The hash describes the indexed version, not the file as it is now,** and `basis: "indexed"` says so in the output. Locus returns text from its index, so that is the version the reader was shown; hashing the file at query time would pair old text with a new hash. To learn whether a file changed since, compare with `sha256sum <file>`. (OMPA does the opposite on purpose: it reads the note at query time and flags `stale`.)
+  - **`null` means not known, never a guess:** lines for HTML and RST (converted to text first) and for files that use a bare carriage return as line break; the hash between a change of index options and the next `index`; and both when a document was replaced while the query ran.
+  - The cost is two small lookups per hit: median search time on 6,000 chunks went from about 0.85 ms to about 1.05 ms with `limit` 5.
+- **Read-only mode: `locus mcp --read-only`, `locus serve --read-only` or `LOCUS_MCP_READ_ONLY=1`.** The server lists only the tools whose `readOnlyHint` is true, in whichever profile is active (6 of 8 in `core`, 30 of 48 in `full`), refuses the others if they are called anyway, and turns `track` off whatever the call says. The store is opened with SQLite's `mode=ro`, so a write that slipped past those checks would still fail, and the store can sit on a read-only mount. Any other store a call names, by `store_path` or through a cluster, is opened the same way and never created. `locus_status` reports `read_only`. In Python: `LocusEngine(path, read_only=True)`, whose writing methods raise `ReadOnlyStoreError`. Choices, and why:
+  - **The flag and the variable each turn it on, and neither turns the other off,** so a client that adds arguments cannot loosen what the operator set. An unknown value such as `ture` stops the server instead of starting it writable.
+  - **A missing store, or one from 1.1 or older that needs an upgrade, is a startup error** with the command that fixes it, because creating or upgrading it would be a write.
+  - **Index settings come from the store.** `LOCUS_ANALYZER`, `LOCUS_CHUNKING` and `LOCUS_INDEX_BACKEND` are ignored: applying them rewrites the index.
+  - **It sees updates made by another process.** Such a store is always indexed from outside, so each call checks whether the files changed and then drops the in-memory cache. A writable server still serves cached results until it indexes something itself, as before.
+  - It limits changes, not reading or the network: `locus_retrieve_read` with `llm: true` still calls the model you configured, and `full` still has tools that read a path you give them.
+  - OMPA's server takes the same `--read-only`, with `OMPA_MCP_READ_ONLY`.
+
+### Fixed
+- **A file's stored hash always belongs to the text that was indexed.** Indexing read the file twice, once to chunk it and once to hash it, so an edit between the two stored the new hash with the old text, and the next `index` then skipped the file as unchanged. It is now read once.
+
 ---
 
 ## [1.6.0] - 2026-12-14

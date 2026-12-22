@@ -21,6 +21,7 @@ import json
 import logging
 from pathlib import Path
 
+from ._sqlite import ReadOnlyStoreError
 from .core import LocusEngine
 from .retrieval.bm25 import ScoredChunk
 from .retrieval.fusion import rrf_fuse
@@ -39,12 +40,15 @@ class LocusCluster:
         results = cluster.retrieve("deployment process")
     """
 
-    def __init__(self, registry_path: str | Path, reranker_factory=None):
+    def __init__(self, registry_path: str | Path, reranker_factory=None, read_only: bool = False):
         """``reranker_factory``: optional callable returning a new reranker (or
         None) for each node's engine, e.g. the MCP server's ``--rerank`` setting;
-        see ``LocusEngine(reranker=...)``."""
+        see ``LocusEngine(reranker=...)``.
+        ``read_only``: open every node's store read-only, and refuse to add or
+        remove nodes."""
         self.registry_path = Path(registry_path)
         self._reranker_factory = reranker_factory
+        self.read_only = bool(read_only)
         self._nodes: dict[str, LocusEngine] = {}
         if self.registry_path.exists():
             self._load()
@@ -55,10 +59,11 @@ class LocusCluster:
 
     def _engine(self, store_path) -> LocusEngine:
         reranker = self._reranker_factory() if self._reranker_factory else None
-        return LocusEngine(store_path=store_path, reranker=reranker)
+        return LocusEngine(store_path=store_path, reranker=reranker, read_only=self.read_only)
 
     def add_node(self, name: str, store_path: str) -> dict:
         """Register a named node. Creates the store if it doesn't exist."""
+        self._require_writable()
         self._nodes[name] = self._engine(store_path)
         self._save()
         logger.info("Cluster node added: %s at %s", name, store_path)
@@ -66,11 +71,16 @@ class LocusCluster:
 
     def remove_node(self, name: str) -> dict:
         """Unregister a node (does not delete its store)."""
+        self._require_writable()
         if name not in self._nodes:
             return {"error": f"Node not found: {name}"}
         del self._nodes[name]
         self._save()
         return {"removed": name}
+
+    def _require_writable(self) -> None:
+        if self.read_only:
+            raise ReadOnlyStoreError("This cluster is read-only; its registry cannot be changed")
 
     def get_node(self, name: str) -> LocusEngine | None:
         return self._nodes.get(name)
@@ -115,6 +125,8 @@ class LocusCluster:
     # ------------------------------------------------------------------
 
     def list_nodes(self) -> list[dict]:
+        for engine in self._nodes.values():
+            engine.refresh()
         return [
             {
                 "name": name,

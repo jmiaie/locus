@@ -15,6 +15,8 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+from ._sqlite import connect
+
 
 _RELEVANT_BOOST   =  0.25
 _IRRELEVANT_BOOST = -0.40
@@ -33,13 +35,15 @@ class RelevanceFeedback:
     CREATE INDEX IF NOT EXISTS idx_fb_query ON feedback(query_hash);
     """
 
-    def __init__(self, db_path: str | Path) -> None:
+    def __init__(self, db_path: str | Path, read_only: bool = False) -> None:
         self.db_path = str(db_path)
-        with sqlite3.connect(self.db_path) as conn:
-            conn.executescript(self._SCHEMA)
+        self.read_only = read_only
+        if not read_only:
+            with self._conn() as conn:
+                conn.executescript(self._SCHEMA)
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        return connect(self.db_path, self.read_only, self._SCHEMA)
 
     @staticmethod
     def _hash(query: str) -> str:

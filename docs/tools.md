@@ -35,6 +35,48 @@ LOCUS_MCP_PROFILE=full locus mcp --store /path/to/.locus
 
 `--profile` wins over `LOCUS_MCP_PROFILE`. An unknown value exits with an error. `locus serve` (HTTP) and `python -m locus.mcp.server` take the same flag and env var. Calling a tool that the active profile hides returns a tool error (`isError: true`) that names `--profile full`. In `core`, the `locus_status` description also says that more tools exist under `full`, and the server prints one line to stderr at startup.
 
+### Read-only mode
+
+For a workflow that should search and never change anything:
+
+```bash
+locus --store /path/to/.locus index ./docs          # build the index first
+claude mcp add locus -- locus mcp --store /path/to/.locus --read-only
+# or set the env var for the server process
+LOCUS_MCP_READ_ONLY=1 locus mcp --store /path/to/.locus
+```
+
+`locus serve` and `python -m locus.mcp.server` take the same flag and variable. Either one turns the mode on, and neither turns the other off.
+
+- **Listed and allowed:** the tools marked read-only, within the active profile. That is every `core` tool except `locus_index` and `locus_forget`. Calling any other tool returns an error with `isError: true` and `"read_only": true`.
+- **Hit tracking is off,** even if a call sends `track: true`.
+- **The store is opened read-only by SQLite,** so it also works on a read-only mount. Nothing is created, upgraded or re-indexed. A missing store stops the server at startup.
+- **Other stores** a `full` profile call names (`store_path`, a cluster's nodes) must exist and are opened the same way. Resources and prompts follow the same `store_path` rules as tools in this mode.
+- **Updates from outside are seen.** Run `locus index` from another process and the next call uses the new index.
+
+Check it from the client: `locus_status` returns `"read_only": true`. Versions up to 1.6.0 do not know the flag and exit with an error.
+
+It limits changes, not reading or the network. `locus_retrieve_read` with `llm: true` still calls the model you configured, and in `full`, `locus_diff`, `locus_benchmark` and `locus_snapshot_info` still read the path they are given.
+
+### Citations
+
+Each hit of `locus_retrieve`, `locus_retrieve_read`, `locus_multi_retrieve` and `locus_cluster_retrieve`, and the result of `locus_explain`, has a `citation`:
+
+```json
+{
+  "path": "runbooks/restore.md",
+  "line_start": 12,
+  "line_end": 18,
+  "content_sha256": "9f2c...",
+  "indexed_at": "2026-12-22T00:01:30+00:00",
+  "basis": "indexed"
+}
+```
+
+- `content_sha256` is the SHA-256 of the whole source file **as it was indexed**, which is the version the returned text comes from; `basis` says so. It is not a hash of the file as it is now. Run `sha256sum` on the file and compare to see whether it changed since. For inline text it is the hash of the UTF-8 `content` that was sent.
+- `line_start` and `line_end` are 1-based and inclusive, and count lines in that same version. They cover the whole chunk, also when `content` is cut to 600 characters. With `parent`, they cover the section or document, and each entry of `spans` has its own.
+- `null` means not known: lines of HTML and RST files, lines of documents last indexed by 1.6 or older (run `locus index` once), and the hash after an index option changed and before the next `index`.
+
 ### Dense re-rank (opt-in)
 
 Off by default: the server ranks with BM25 only, needs no model and makes no network calls. To re-rank every search with embeddings:
@@ -61,7 +103,7 @@ Why it is opt-in: `locus-rag[dense-lite]` installs about 188 MB, the model downl
 
 ### Tool annotations
 
-Every `tools/list` entry, in both profiles, carries a top-level `title` and an MCP `annotations` object with the same `title`, plus `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools. Read-only is judged by what a user can see: documents, knowledge graph, aliases, labels, feedback, the cluster registry and files on disk. `locus_retrieve` records hits in the hot-context bulletin by default (`track: true`) and is still marked read-only; pass `track: false` for a call that writes nothing. Destructive tools are `locus_forget`, `locus_sync`, `locus_restore`, `locus_remove_node`, `locus_add_node` (replaces a node of the same name), and `locus_export_kg` and `locus_snapshot` (overwrite their output file). `openWorldHint` is true only for `locus_ingest_github` and for the opt-in LLM paths of `locus_index` (`context_llm`) and `locus_retrieve_read` (`llm`).
+Every `tools/list` entry, in both profiles, carries a top-level `title` and an MCP `annotations` object with the same `title`, plus `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools. Read-only is judged by what a user can see: documents, knowledge graph, aliases, labels, feedback, the cluster registry and files on disk. `locus_retrieve` records hits in the hot-context bulletin by default (`track: true`) and is still marked read-only; pass `track: false` for a call that writes nothing, or start the server in [read-only mode](#read-only-mode). Destructive tools are `locus_forget`, `locus_sync`, `locus_restore`, `locus_remove_node`, `locus_add_node` (replaces a node of the same name), and `locus_export_kg` and `locus_snapshot` (overwrite their output file). `openWorldHint` is true only for `locus_ingest_github` and for the opt-in LLM paths of `locus_index` (`context_llm`) and `locus_retrieve_read` (`llm`).
 
 ## MCP Tools
 

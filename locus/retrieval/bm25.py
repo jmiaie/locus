@@ -36,6 +36,10 @@ class ScoredChunk:
     #: Parent retrieval only: the matched child passages inside ``content``,
     #: best first: ``[{"chunk_id", "start", "end", "score"}]`` (character offsets).
     spans: list[dict] = field(default_factory=list)
+    #: Where the text came from, set by :meth:`LocusEngine.retrieve`: path, line
+    #: range and SHA-256 of the *indexed version* of the source file (see
+    #: :meth:`locus.memory.corpus.Corpus.citations`).  Not part of equality.
+    citation: dict | None = field(default=None, compare=False)
 
 
 class BM25Retriever:

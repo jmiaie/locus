@@ -178,19 +178,37 @@ def _split_sections_tree(body: str) -> list[tuple[str, str, list[str], int]]:
     The path is the ancestor headings by level, then this heading. The level
     is 0 for the preamble before the first heading and 1–6 for ``#``–``######``.
     """
+    return [sec[:4] for sec in _split_sections_located(body)]
+
+
+def _split_sections_located(body: str) -> list[tuple[str, str, list[str], int, int, int]]:
+    """Like :func:`_split_sections_tree`, plus where each section sits in *body*.
+
+    The two extra items index ``body.splitlines()``: the heading's line, and
+    the first line of the content (blank lines before it skipped).
+    """
     lines = body.splitlines()
-    sections: list[tuple[str, str, list[str], int]] = []
+    sections: list[tuple[str, str, list[str], int, int, int]] = []
+    heading_at = 0
+    content_at = 0
+
+    def close() -> None:
+        raw = "\n".join(current_lines)
+        skipped = raw[: len(raw) - len(raw.lstrip())].count("\n")
+        sections.append((current_heading, raw.strip(), current_path, current_level,
+                         heading_at, content_at + skipped))
+
     current_heading = ""
     current_level = 0
     current_path: list[str] = []
     current_lines: list[str] = []
     stack: list[tuple[int, str]] = []
 
-    for line in lines:
+    for at, line in enumerate(lines):
         m = re.match(r"^(#{1,6})\s+.", line)
         if m:
             if current_lines or current_heading:
-                sections.append((current_heading, "\n".join(current_lines).strip(), current_path, current_level))
+                close()
             level = len(m.group(1))
             current_heading = re.sub(r"^#{1,6}\s+", "", line).strip()
             current_level = level
@@ -199,13 +217,36 @@ def _split_sections_tree(body: str) -> list[tuple[str, str, list[str], int]]:
             stack.append((level, current_heading))
             current_path = [h for _, h in stack]
             current_lines = []
+            heading_at, content_at = at, at + 1
         else:
             current_lines.append(line)
 
     if current_lines or current_heading:
-        sections.append((current_heading, "\n".join(current_lines).strip(), current_path, current_level))
+        close()
 
     return sections
+
+
+def _source_lines(text: str, body: str) -> list[int]:
+    """Line number in *text* (1-based, counting ``\\n``) of each ``body.splitlines()`` line.
+
+    *body* is *text*, or what follows its frontmatter with the outer
+    whitespace stripped, so it ends where *text* ends.
+    """
+    start = 0 if len(body) == len(text) else len(text.rstrip()) - len(body)
+    line = text.count("\n", 0, start) + 1
+    out = []
+    for piece in body.splitlines(keepends=True):
+        out.append(line)
+        line += piece.count("\n")
+    return out
+
+
+def _line_span(lines_of: list[int], text: str, span) -> list[int]:
+    """``[first, last]`` source line of *span* of *text*; ``lines_of[i]`` is where its line *i* came from."""
+    first = text.count("\n", 0, span[0])
+    last = text.count("\n", 0, max(span[0], span[1] - 1))
+    return [lines_of[first], lines_of[last]]
 
 
 def _word_spans(text: str) -> list[tuple[int, int]]:
@@ -250,6 +291,9 @@ class Section:
     not written to the ``sections`` table; the opt-in ToC index reads them
     while a file is being indexed. Defaults keep ``Section(*row)`` working for
     the five stored columns.
+
+    ``lines`` is the section's ``[first, last]`` line in the source file, or
+    ``None`` when unknown (see :meth:`Chunker.chunk_text_with_sections`).
     """
     id: str
     doc_path: str
@@ -259,6 +303,7 @@ class Section:
     level: int = 0
     path: str = ""
     parent_id: str = ""
+    lines: list[int] | None = None
 
 
 class Chunker:
@@ -281,7 +326,8 @@ class Chunker:
     Every chunk records its parent section (``metadata["parent_id"]``) and the
     character span of its text inside that section (``metadata["span"]``), so
     retrieval can return the enclosing section or document with the matched
-    passages cited (``LocusEngine.retrieve(..., parent="section")``).
+    passages cited (``LocusEngine.retrieve(..., parent="section")``).  It also
+    records the lines of that text in the source file (``metadata["lines"]``).
     """
 
     def __init__(
@@ -314,11 +360,12 @@ class Chunker:
         return self.chunk_file_with_sections(path, base_path)[0]
 
     def chunk_file_with_sections(
-        self, path: Path, base_path: Path = None
+        self, path: Path, base_path: Path = None, raw: bytes | None = None,
     ) -> tuple[list[Chunk], list[Section]]:
-        from .formats import load_text
+        """Chunk the file at *path*; pass its bytes as *raw* if you already read them."""
+        from .formats import decode_document, load_text
         try:
-            doc = load_text(path)
+            doc = load_text(path) if raw is None else decode_document(raw, Path(path).suffix)
         except Exception as e:
             logger.warning("Could not read %s: %s", path, e)
             return [], []
@@ -327,23 +374,38 @@ class Chunker:
             if base_path
             else str(path).replace("\\", "/")
         )
-        return self.chunk_text_with_sections(doc.text, source=doc_id, markdown=doc.markdown)
+        return self.chunk_text_with_sections(
+            doc.text, source=doc_id, markdown=doc.markdown, lines=doc.lines)
 
     def chunk_text(self, text: str, source: str = "") -> list[Chunk]:
         return self.chunk_text_with_sections(text, source)[0]
 
     def chunk_text_with_sections(
-        self, text: str, source: str = "", markdown: bool = True,
+        self, text: str, source: str = "", markdown: bool = True, lines: bool = True,
     ) -> tuple[list[Chunk], list[Section]]:
         """Chunk *text*.  ``markdown=False`` (plain text, code) skips frontmatter
-        and ``#`` headings and uses word windows only."""
+        and ``#`` headings and uses word windows only.
+
+        Each chunk's ``metadata["lines"]`` is the ``[first, last]`` line of
+        *text* it covers.  Pass ``lines=False`` when *text* was converted from
+        a format whose lines do not match it (HTML, RST); it is then ``None``.
+        """
         if markdown:
             meta, body = _extract_frontmatter(text)
             has_headings = bool(re.search(r"^#{1,6}\s+.", body, re.MULTILINE))
         else:
             meta, body, has_headings = {}, text, False
+        source_lines = _source_lines(text, body)
         sections: list[Section] = []
         chunks: list[Chunk] = []
+
+        def locate(sec: Section, full: str, lines_of: list[int], found: list[Chunk]) -> None:
+            """Record the source lines of *sec* (its text is *full*) and of its chunks."""
+            if lines and full:
+                sec.lines = _line_span(lines_of, full, (0, len(full)))
+            for c in found:
+                c.metadata["lines"] = _line_span(lines_of, full, c.metadata["span"]) if lines else None
+
         if self.section_aware and has_headings:
             # level -> section id of the nearest kept ancestor. An empty id is a
             # heading that produced no chunk (too short); children skip past it.
@@ -356,22 +418,29 @@ class Chunker:
             # smoke test; the demo's incident note did the same).  Joining
             # keeps the title words, IDs such as "INC-07" included, searchable.
             pending: list[str] = []
-            tree = _split_sections_tree(body)
-            for i, (heading, content, hpath, level) in enumerate(tree):
+            pending_at: list[int] = []
+            tree = _split_sections_located(body)
+            for i, (heading, content, hpath, level, heading_at, content_at) in enumerate(tree):
                 if not content.strip() and not heading:
                     continue
                 if (heading and not content.strip() and not self.heading_context
                         and i + 1 < len(tree)):
                     pending.append(heading)
+                    pending_at.append(heading_at)
                     while ancestor and ancestor[-1][0] >= level:
                         ancestor.pop()
                     ancestor.append((level, ""))
                     continue
                 full = f"{heading}\n\n{content}".strip() if heading else content.strip()
                 joined = list(pending)
+                # Source line of every line of ``full``: a heading, the blank
+                # line after it, then the content, which is contiguous.
+                heads_at = [*pending_at, *([heading_at] if heading else [])]
+                lines_of = [source_lines[at] for at in heads_at for _ in range(2)]
+                lines_of += source_lines[content_at:content_at + content.count("\n") + 1]
                 if pending:
                     full = "\n\n".join([*pending, full])
-                    pending = []
+                    pending, pending_at = [], []
                 sec = self._section(source, len(sections), heading, full)
                 sec.level = level
                 sec.path = " > ".join(p for p in hpath if p)
@@ -408,6 +477,7 @@ class Chunker:
                         prefix = "\n\n".join([*joined, heading])  # title + heading open the first chunk
                     c.metadata["entities"] = _extract_entities(
                         _span_text(full, c), heads, prefix=prefix, atx=False)
+                locate(sec, full, lines_of, chunks[n_before:])
                 kept = len(chunks) > n_before
                 if kept:
                     sections.append(sec)
@@ -421,6 +491,9 @@ class Chunker:
         chunks = self._windows(stripped, source, meta, "", sec)
         for c in chunks:  # line starts survive in the original span, not in the window text
             c.metadata["entities"] = _extract_entities(_span_text(stripped, c), atx=False)
+        first = body[: len(body) - len(body.lstrip())].count("\n")
+        base = source_lines[0] if source_lines else 1
+        locate(sec, stripped, [base + first + i for i in range(stripped.count("\n") + 1)], chunks)
         return chunks, ([sec] if chunks else [])
 
     # ------------------------------------------------------------------

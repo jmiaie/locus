@@ -35,6 +35,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Optional
 
+from .._sqlite import ReadOnlyStoreError, connect
 from .chunker import CHUNKING_DEFAULTS, Chunker, Chunk, Section, normalize_chunking
 from .stemmer import stem
 
@@ -349,13 +350,18 @@ class Corpus:
         contextual: Optional[bool] = None,
         toc: Optional[bool] = None,
         context_hook=None,
+        read_only: bool = False,
     ):
         self.store_path = Path(store_path)
+        #: True opens the database with SQLite's ``mode=ro``: nothing is
+        #: created, migrated or re-indexed (see :meth:`_open_read_only`).
+        self.read_only = bool(read_only)
         #: Symlink policy for directory indexing (see :func:`iter_index_files`).
         self.follow_symlinks = _symlink_mode(follow_symlinks)
         #: Binary files left out by the last :meth:`iter_files` walk.
         self.last_skipped_binary = 0
-        self.store_path.mkdir(parents=True, exist_ok=True)
+        if not self.read_only:
+            self.store_path.mkdir(parents=True, exist_ok=True)
         self.db_path = str(self.store_path / "corpus.sqlite3")
         self._reuse = threading.local()
         self._section_aware = section_aware
@@ -383,7 +389,12 @@ class Corpus:
         self.toc: bool = False
         #: Bumped on every write; lets in-memory caches detect stale data.
         self.generation: int = 0
-        self._init_db()
+        #: False only for a store written by Locus <= 1.6 and opened read-only.
+        self._section_lines = True
+        if self.read_only:
+            self._open_read_only()
+        else:
+            self._init_db()
 
     # ------------------------------------------------------------------
     # Schema, backend selection & migration
@@ -400,6 +411,10 @@ class Corpus:
             ccols = {row[1] for row in conn.execute("PRAGMA table_info(chunks)").fetchall()}
             if "n_tokens" not in ccols:
                 conn.execute("ALTER TABLE chunks ADD COLUMN n_tokens INTEGER")
+            scols = {row[1] for row in conn.execute("PRAGMA table_info(sections)").fetchall()}
+            for col in ("line_start", "line_end"):  # added after 1.6
+                if col not in scols:
+                    conn.execute(f"ALTER TABLE sections ADD COLUMN {col} INTEGER")
             stored = self._meta_get(conn, "index_backend")
             # Stores written before analyzers existed were indexed "plain".
             meta_analyzer = self._meta_get(conn, "analyzer")
@@ -453,6 +468,53 @@ class Corpus:
             self._meta_set(conn, "index_backend", want)
             self._meta_set(conn, "analyzer", self.analyzer)
             self._meta_set(conn, "schema_version", SCHEMA_VERSION)
+
+    def _open_read_only(self) -> None:
+        """Adopt the store's own settings, and change nothing.
+
+        Everything :meth:`_init_db` would convert (backend, analyzer, chunking,
+        contextual and ToC flags) stays as the store has it, whatever the
+        arguments and environment ask for: applying a difference means writing.
+        A store that needs a schema upgrade first is refused with the way out.
+        """
+        if not Path(self.db_path).is_file():
+            raise ReadOnlyStoreError(
+                f"No Locus store at {self.store_path.parent}, and read-only mode does not create one. "
+                "Build it first with: locus --store <store> index <folder>"
+            )
+        with self._conn() as conn:
+            tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            backend = self._meta_get(conn, "index_backend") if "meta" in tables else None
+            analyzer = self._meta_get(conn, "analyzer") if "meta" in tables else None
+            if backend not in BACKENDS or analyzer not in ANALYZERS or "sections" not in tables:
+                raise ReadOnlyStoreError(
+                    f"The store at {self.store_path.parent} was written by an older Locus and needs an "
+                    "upgrade, which read-only mode does not do. Open it once without read-only, "
+                    "for example with: locus --store <store> status"
+                )
+            if backend == "fts5" and not fts5_available():
+                raise ReadOnlyStoreError(
+                    "This store uses SQLite FTS5, which this Python's SQLite lacks; read-only mode "
+                    "cannot rebuild the index for it."
+                )
+            raw_chunking = self._meta_get(conn, "chunking")
+            self.chunking = normalize_chunking(json.loads(raw_chunking)) if raw_chunking else dict(CHUNKING_DEFAULTS)
+            self.contextual_mode = self._meta_get(conn, "contextual") or "off"
+            self.contextual = self.contextual_mode != "off"
+            self.toc = self._meta_get(conn, "toc") == "1"
+            scols = {r[1] for r in conn.execute("PRAGMA table_info(sections)")}
+            self._section_lines = {"line_start", "line_end"} <= scols
+        self.backend, self.analyzer = backend, analyzer
+        self._chunker = Chunker.from_config(self.chunking, section_aware=self._section_aware)
+
+    def reload(self) -> None:
+        """Drop cached statistics, and in read-only mode re-read the store's settings.
+
+        For a store another process re-indexed since it was opened.
+        """
+        if self.read_only:
+            self._open_read_only()
+        self._invalidate_stats()
 
     @staticmethod
     def _meta_get(conn: sqlite3.Connection, key: str) -> Optional[str]:
@@ -602,7 +664,7 @@ class Corpus:
         return {"backend": backend, "analyzer": self.analyzer, "chunks": n, "migrated_from": _from}
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        return connect(self.db_path, self.read_only)
 
     def __getstate__(self) -> dict:
         # The per-thread connection slot cannot be pickled or deep-copied and
@@ -681,16 +743,18 @@ class Corpus:
         base_path: Path | None = None,
         force: bool = False,
     ) -> int:
-        chunks, sections = self._chunker.chunk_file_with_sections(path, base_path=base_path)
+        try:
+            raw = path.read_bytes()
+        except OSError as e:
+            logger.warning("Could not read %s: %s", path, e)
+            return 0
+        chunks, sections = self._chunker.chunk_file_with_sections(path, base_path=base_path, raw=raw)
         if not chunks:
             return 0
-        doc_id = chunks[0].doc_path
-        try:
-            checksum: Optional[str] = self._file_checksum(path)
-        except Exception:
-            logger.debug("Checksum failed for %s, re-indexing", path)
-            checksum = None
-        return self._store_doc(conn, doc_id, chunks, sections, checksum, force)
+        # Hash the bytes that were chunked, not the file again: citations say
+        # which version of the file the indexed text came from.
+        checksum = hashlib.sha256(raw).hexdigest()
+        return self._store_doc(conn, chunks[0].doc_path, chunks, sections, checksum, force)
 
     def add_text(self, text: str, doc_id: str, force: bool = False) -> int:
         """Index *text* as the document *doc_id* (no file is read or written).
@@ -702,7 +766,8 @@ class Corpus:
         """
         from .formats import convert_text
         doc = convert_text(text, Path(doc_id).suffix)
-        chunks, sections = self._chunker.chunk_text_with_sections(doc.text, source=doc_id, markdown=doc.markdown)
+        chunks, sections = self._chunker.chunk_text_with_sections(
+            doc.text, source=doc_id, markdown=doc.markdown, lines=doc.lines)
         checksum = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()
         with self._conn() as conn:
             if not chunks:
@@ -719,6 +784,7 @@ class Corpus:
         checksum: Optional[str], force: bool,
     ) -> int:
         if not force and checksum is not None and checksum == self._stored_checksum(doc_id, conn):
+            self._backfill_lines(conn, doc_id, chunks, sections)
             return 0
 
         self._remove_doc_conn(conn, doc_id)
@@ -735,8 +801,10 @@ class Corpus:
         if self.toc:
             self._store_toc(conn, sections)
         conn.executemany(
-            "INSERT OR REPLACE INTO sections (id, doc_path, ordinal, heading, content) VALUES (?, ?, ?, ?, ?)",
-            [(sec.id, sec.doc_path, sec.ordinal, sec.heading, sec.content) for sec in sections],
+            "INSERT OR REPLACE INTO sections (id, doc_path, ordinal, heading, content, line_start, line_end) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(sec.id, sec.doc_path, sec.ordinal, sec.heading, sec.content, *(sec.lines or (None, None)))
+             for sec in sections],
         )
 
         word_count = sum(len(c.content.split()) for c in unique.values())
@@ -745,6 +813,34 @@ class Corpus:
             (doc_id, word_count, checksum),
         )
         return len(unique)
+
+    def _backfill_lines(
+        self, conn: sqlite3.Connection, doc_id: str, chunks: list[Chunk], sections: list[Section],
+    ) -> None:
+        """Add source lines to an unchanged document that was indexed by Locus <= 1.6.
+
+        Only the line numbers are written, and only where the stored text is
+        the text just chunked: ids, postings and extracted triples stay as they
+        are, so an upgrade needs one normal ``index`` run and not a rebuild.
+        """
+        first = conn.execute("SELECT metadata FROM chunks WHERE doc_path = ? LIMIT 1", (doc_id,)).fetchone()
+        if first is None or "lines" in json.loads(first[0] or "{}"):
+            return
+        fresh = {c.id: c for c in chunks}
+        rows = conn.execute(
+            "SELECT rowid, id, content, metadata FROM chunks WHERE doc_path = ?", (doc_id,)
+        ).fetchall()
+        for rowid, cid, content, metadata in rows:
+            chunk = fresh.get(cid)
+            same = chunk is not None and chunk.content == content
+            meta = json.loads(metadata or "{}")
+            meta["lines"] = chunk.metadata.get("lines") if same else None
+            conn.execute("UPDATE chunks SET metadata = ? WHERE rowid = ?",
+                         (json.dumps(meta, sort_keys=True), rowid))
+        conn.executemany(
+            "UPDATE sections SET line_start = ?, line_end = ? WHERE id = ? AND content = ?",
+            [(*sec.lines, sec.id, sec.content) for sec in sections if sec.lines],
+        )
 
     def iter_files(self, path: Path, pattern: str | None = None, follow_symlinks=None) -> list[Path]:
         """Files under *path* matching *pattern*, or the default file set (see :func:`iter_index_files`).
@@ -1014,6 +1110,12 @@ class Corpus:
             missing = conn.execute(
                 "SELECT rowid, content FROM chunks WHERE n_tokens IS NULL"
             ).fetchall()
+            if missing and self.read_only:
+                # Cannot store the counts here; work them out for this process.
+                sizes = [r[0] for r in conn.execute("SELECT n_tokens FROM chunks WHERE n_tokens > 0")]
+                sizes += [n for n in (len(self.analyze(c)) for _, c in missing) if n]
+                self._chunk_stats_cache = (len(sizes), sum(sizes) / len(sizes) if sizes else 0.0)
+                return self._chunk_stats_cache
             if missing:
                 conn.executemany(
                     "UPDATE chunks SET n_tokens = ? WHERE rowid = ?",
@@ -1470,6 +1572,65 @@ class Corpus:
                 r[0]
                 for r in conn.execute("SELECT doc_path FROM doc_stats ORDER BY doc_path").fetchall()
             ]
+
+    def citations(self, hits: list) -> list[dict]:
+        """Where each retrieval hit's text came from, one dict per hit, in order.
+
+        ``path``, ``line_start`` / ``line_end`` (1-based, inclusive) and
+        ``content_sha256`` have the names OMPA's citations use.  ``basis`` is
+        ``"indexed"``: hash and lines describe the version of the file that was
+        indexed, which is the version the returned text is from.  Locus does not
+        look at the file again, so to learn whether it changed since, hash it
+        and compare.  ``indexed_at`` is when that version was indexed (UTC).
+
+        A value is ``None`` when it is not known: lines for HTML and RST (their
+        text is converted first) and for documents last indexed by Locus <= 1.6; the
+        hash after an index option changed and before the next ``index``; both
+        when the document was replaced while the query ran.
+        """
+        out = []
+        with self._read_conn() as conn:
+            conn.execute("BEGIN")  # one snapshot, so a hash never pairs with another version's lines
+            for hit in hits:
+                lines = self._hit_lines(conn, hit)
+                row = conn.execute(
+                    "SELECT checksum, indexed_at FROM doc_stats WHERE doc_path = ?", (hit.doc_path,)
+                ).fetchone() if lines is not False else None
+                start, end = lines or (None, None)
+                sha, at = row or (None, None)
+                out.append({
+                    "path": hit.doc_path,
+                    "line_start": start,
+                    "line_end": end,
+                    "content_sha256": sha,
+                    "indexed_at": f"{at.replace(' ', 'T')}+00:00" if at else None,
+                    "basis": "indexed",
+                })
+                for span in hit.spans:
+                    chunk = conn.execute(
+                        "SELECT metadata FROM chunks WHERE id = ?", (span["chunk_id"],)
+                    ).fetchone() if row else None
+                    at_lines = json.loads(chunk[0] or "{}").get("lines") if chunk else None
+                    span["line_start"], span["line_end"] = at_lines or (None, None)
+        return out
+
+    def _hit_lines(self, conn: sqlite3.Connection, hit) -> "tuple[int, int] | None | bool":
+        """Source lines of *hit*, None if unknown, False if the store no longer holds its text."""
+        row = conn.execute("SELECT content, metadata FROM chunks WHERE id = ?", (hit.chunk_id,)).fetchone()
+        if row:
+            if row[0] != hit.content:
+                return False
+            lines = json.loads(row[1] or "{}").get("lines")
+            return tuple(lines) if lines else None
+        # A parent result: one section, or every section of the document.
+        cols = "content, line_start, line_end" if self._section_lines else "content, NULL, NULL"
+        by, key = ("doc_path", hit.doc_path) if hit.chunk_id.startswith("doc:") else ("id", hit.chunk_id)
+        rows = conn.execute(f"SELECT {cols} FROM sections WHERE {by} = ? ORDER BY ordinal", (key,)).fetchall()
+        if "\n\n".join(r[0] for r in rows) != hit.content:
+            return False
+        if not rows or any(r[1] is None for r in rows):
+            return None
+        return rows[0][1], rows[-1][2]
 
     def doc_index_times(self, doc_paths: list[str] | None = None) -> dict[str, Optional[str]]:
         """``{doc_path: indexed_at}`` for the given docs (all docs if None)."""
