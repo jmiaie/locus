@@ -16,6 +16,15 @@ class ReadOnlyStoreError(RuntimeError):
     """A read-only engine was asked to change a store, or cannot open it as it is."""
 
 
+def add_column(conn: sqlite3.Connection, table: str, column: str, kind: str) -> None:
+    """Add a column, unless another process opening the same old store just did."""
+    try:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    except sqlite3.OperationalError as exc:
+        if "duplicate column" not in str(exc):
+            raise
+
+
 def connect(db_path: str | Path, read_only: bool = False, schema: str = "") -> sqlite3.Connection:
     """Connect to *db_path*.
 

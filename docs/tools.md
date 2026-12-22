@@ -51,8 +51,8 @@ LOCUS_MCP_READ_ONLY=1 locus mcp --store /path/to/.locus
 - **Listed and allowed:** the tools marked read-only, within the active profile. That is every `core` tool except `locus_index` and `locus_forget`. Calling any other tool returns an error with `isError: true` and `"read_only": true`.
 - **Hit tracking is off,** even if a call sends `track: true`.
 - **The store is opened read-only by SQLite,** so it also works on a read-only mount. Nothing is created, upgraded or re-indexed. A missing store stops the server at startup.
-- **Other stores** a `full` profile call names (`store_path`, a cluster's nodes) must exist and are opened the same way. Resources and prompts follow the same `store_path` rules as tools in this mode.
-- **Updates from outside are seen.** Run `locus index` from another process and the next call uses the new index.
+- **Other stores** a `full` profile call names (`store_path`, a cluster's nodes) must exist and are opened the same way. A cluster node that cannot be opened is left out, and the reply names it under `unavailable`. Resources and prompts follow the same `store_path` rules as tools in this mode.
+- **Updates from outside are seen.** Run `locus index` from another process and the next call uses the new index. Changes to a cluster's registry are followed too.
 
 Check it from the client: `locus_status` returns `"read_only": true`. Versions up to 1.6.0 do not know the flag and exit with an error.
 
@@ -74,7 +74,7 @@ Each hit of `locus_retrieve`, `locus_retrieve_read`, `locus_multi_retrieve` and 
 ```
 
 - `content_sha256` is the SHA-256 of the whole source file **as it was indexed**, which is the version the returned text comes from; `basis` says so. It is not a hash of the file as it is now. Run `sha256sum` on the file and compare to see whether it changed since. For inline text it is the hash of the UTF-8 `content` that was sent.
-- `line_start` and `line_end` are 1-based and inclusive, and count lines in that same version. They cover the whole chunk, also when `content` is cut to 600 characters. With `parent`, they cover the section or document, and each entry of `spans` has its own.
+- `line_start` and `line_end` are 1-based and inclusive, and count lines in that same version. They cover the whole chunk, also when `content` is cut to 600 characters. (With the `heading_context` chunking option, `content` starts with a copy of the headings above it, which can stand outside that range.) With `parent`, they cover the section or document, and each entry of `spans` has its own.
 - `null` means not known: lines of HTML and RST files, lines of documents last indexed by 1.6 or older (run `locus index` once), and the hash after an index option changed and before the next `index`.
 
 ### Dense re-rank (opt-in)

@@ -384,8 +384,10 @@ class LocusEngine:
         self.contextual = self.corpus.contextual
         self.resolver._cache.clear()
         self.bulletin._load()
-        self._invalidate_cache()
+        # In this order: a search that began before now sees the new state and
+        # keeps its result out of the cache, or stores it and has it cleared here.
         self._disk_state = state
+        self._invalidate_cache()
         return True
 
     # ------------------------------------------------------------------
@@ -681,6 +683,7 @@ class LocusEngine:
                 self._cache_misses += 1
 
         if fused is None:
+            disk_state = self._disk_state
             self._fire("pre_retrieve", query=query, limit=limit)
             if mode == "bm25":
                 def base(n: int) -> list[ScoredChunk]:
@@ -718,7 +721,7 @@ class LocusEngine:
             fused = self._apply_filter(fetch, limit, mfilter) if mfilter else fetch(limit)
             for hit, citation in zip(fused, self.corpus.citations(fused)):
                 hit.citation = citation
-            if use_cache:
+            if use_cache and disk_state == self._disk_state:
                 if len(self._query_cache) >= _CACHE_MAX_SIZE:
                     oldest = next(iter(self._query_cache))
                     del self._query_cache[oldest]

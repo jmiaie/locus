@@ -333,3 +333,56 @@ def test_works_on_a_read_only_mount(store):
     finally:
         for p in paths:
             p.chmod(0o755 if p.is_dir() else 0o644)
+
+
+def test_a_running_cluster_follows_its_registry(tmp_path, store, docs):
+    """Nodes are registered, built and removed from outside, so a server that never re-reads is wrong for good."""
+    registry = tmp_path / "cluster.json"
+    late = tmp_path / "late"
+    registry.write_text(json.dumps({"nodes": {"one": str(store), "late": str(late)}}))
+    call = {"cluster_path": "cluster.json"}
+
+    def nodes():
+        return server._call_tool("locus_list_nodes", call, profile="full", read_only=True)
+
+    first = nodes()
+    assert [n["name"] for n in first["nodes"]] == ["one"]
+    assert list(first["unavailable"]) == ["late"] and not late.exists()
+    held = server._clusters["cluster.json"]._nodes["one"]
+    found = server._call_tool("locus_cluster_retrieve", {**call, "query": "Auth team"}, profile="full", read_only=True)
+    assert found["results"] and list(found["unavailable"]) == ["late"]
+
+    LocusEngine(store_path=late).index(docs)
+    second = nodes()
+    assert [n["name"] for n in second["nodes"]] == ["one", "late"] and "unavailable" not in second
+    assert server._clusters["cluster.json"]._nodes["one"] is held  # not opened again for nothing
+    LocusCluster(registry).remove_node("one")
+    assert [n["name"] for n in nodes()["nodes"]] == ["late"]
+
+
+def test_a_search_overtaken_by_an_update_is_not_cached(store, docs, monkeypatch):
+    engine = LocusEngine(store_path=store, read_only=True)
+    citations = engine.corpus.citations
+
+    def overtaken(hits):
+        out = citations(hits)
+        monkeypatch.setattr(engine.corpus, "citations", citations)
+        (docs / "auth.md").write_text("# Auth\n\nZoe leads the Auth team now.\n")
+        LocusEngine(store_path=store).index(docs)
+        assert engine.refresh()  # as another request to the same server would
+        return out
+
+    monkeypatch.setattr(engine.corpus, "citations", overtaken)
+    assert "Alice" in engine.retrieve("Auth team", limit=1)[0].content
+    assert "Zoe" in engine.retrieve("Auth team", limit=1)[0].content
+
+
+def test_chunking_variable_is_not_read(store, monkeypatch):
+    monkeypatch.setenv("LOCUS_CHUNKING", "nonsense")
+    assert LocusEngine(store_path=store, read_only=True).retrieve("Auth team")
+
+
+def test_a_writer_outside_the_profile_is_refused_as_read_only(store):
+    engine = LocusEngine(store_path=store, read_only=True)
+    assert server._call_tool("locus_add_fact", {}, engine, "core")["read_only"] is True
+    assert "--profile full" in server._call_tool("locus_kg_stats", {}, engine, "core")["error"]

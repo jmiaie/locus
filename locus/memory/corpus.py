@@ -35,7 +35,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterable, Optional
 
-from .._sqlite import ReadOnlyStoreError, connect
+from .._sqlite import ReadOnlyStoreError, add_column, connect
 from .chunker import CHUNKING_DEFAULTS, Chunker, Chunk, Section, normalize_chunking
 from .stemmer import stem
 
@@ -365,7 +365,10 @@ class Corpus:
         self.db_path = str(self.store_path / "corpus.sqlite3")
         self._reuse = threading.local()
         self._section_aware = section_aware
-        self._requested_chunking = normalize_chunking(chunking) if chunking is not None else _env_chunking()
+        if chunking is not None:
+            self._requested_chunking = normalize_chunking(chunking)
+        else:  # read-only uses what the store was built with, so the variable is not even read
+            self._requested_chunking = None if self.read_only else _env_chunking()
         self.chunking: dict = dict(CHUNKING_DEFAULTS)
         self._chunker = Chunker(section_aware=section_aware)
         self._N_cache: Optional[int] = None
@@ -407,14 +410,14 @@ class Corpus:
             conn.executescript(self._SCHEMA)
             cols = {row[1] for row in conn.execute("PRAGMA table_info(doc_stats)").fetchall()}
             if "checksum" not in cols:
-                conn.execute("ALTER TABLE doc_stats ADD COLUMN checksum TEXT")
+                add_column(conn, "doc_stats", "checksum", "TEXT")
             ccols = {row[1] for row in conn.execute("PRAGMA table_info(chunks)").fetchall()}
             if "n_tokens" not in ccols:
-                conn.execute("ALTER TABLE chunks ADD COLUMN n_tokens INTEGER")
+                add_column(conn, "chunks", "n_tokens", "INTEGER")
             scols = {row[1] for row in conn.execute("PRAGMA table_info(sections)").fetchall()}
             for col in ("line_start", "line_end"):  # added after 1.6
                 if col not in scols:
-                    conn.execute(f"ALTER TABLE sections ADD COLUMN {col} INTEGER")
+                    add_column(conn, "sections", col, "INTEGER")
             stored = self._meta_get(conn, "index_backend")
             # Stores written before analyzers existed were indexed "plain".
             meta_analyzer = self._meta_get(conn, "analyzer")

@@ -338,10 +338,11 @@ def _call_tool(
     read_only = read_only or bool(engine is not None and engine.read_only)
     if name not in TOOLS:
         return {"error": f"Unknown tool: {name}"}
+    if read_only and not read_only_tool(name):
+        # Before the profile check: "restart with --profile full" would not help.
+        return _read_only_error(name)
     if name not in profile_tools(profile):
         return _hidden_tool_error(name, profile)
-    if read_only and not read_only_tool(name):
-        return _read_only_error(name)
     if read_only and "track" in arguments:
         arguments = {**arguments, "track": False}
 
@@ -750,6 +751,11 @@ def _restore(arguments: dict) -> dict:
     )
 
 
+def _unavailable_nodes(cluster) -> dict:
+    """Say which registered nodes a read-only server could not search, if any."""
+    return {"unavailable": cluster.unavailable} if cluster.read_only and cluster.unavailable else {}
+
+
 def _handle_cluster_tool(name: str, arguments: dict, read_only: bool = False) -> dict:
     cluster_path = arguments.get("cluster_path", "")
     if not cluster_path or _has_traversal(cluster_path):
@@ -774,7 +780,8 @@ def _handle_cluster_tool(name: str, arguments: dict, read_only: bool = False) ->
                     "citation": c.citation,
                 }
                 for c in chunks
-            ]
+            ],
+            **_unavailable_nodes(cluster),
         }
 
     if name == "locus_add_node":
@@ -784,7 +791,7 @@ def _handle_cluster_tool(name: str, arguments: dict, read_only: bool = False) ->
         return cluster.remove_node(arguments["name"])
 
     if name == "locus_list_nodes":
-        return {"nodes": cluster.list_nodes()}
+        return {"nodes": cluster.list_nodes(), **_unavailable_nodes(cluster)}
 
     return {"error": f"Unhandled cluster tool: {name}"}
 

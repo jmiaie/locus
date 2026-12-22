@@ -8,6 +8,7 @@ import sqlite3
 import pytest
 
 from locus import LocusEngine
+from locus._sqlite import add_column
 from locus.mcp.server import _call_tool
 from locus.memory.chunker import Chunker
 
@@ -227,3 +228,14 @@ def test_lone_carriage_returns_have_no_line_numbers(engine, docs):
     engine.index(docs)
     c = engine.retrieve("ibex", limit=1)[0].citation
     assert c["line_start"] is None and c["content_sha256"]
+
+
+def test_two_processes_may_upgrade_one_store_at_once(tmp_path):
+    """Both see the column missing and add it; the second is told it exists, and goes on."""
+    conn = sqlite3.connect(tmp_path / "x.sqlite3")
+    conn.execute("CREATE TABLE sections (id TEXT)")
+    for _ in range(2):
+        add_column(conn, "sections", "line_start", "INTEGER")
+    assert [r[1] for r in conn.execute("PRAGMA table_info(sections)")] == ["id", "line_start"]
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        add_column(conn, "absent", "line_start", "INTEGER")

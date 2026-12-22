@@ -21,7 +21,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - **The flag and the variable each turn it on, and neither turns the other off,** so a client that adds arguments cannot loosen what the operator set. An unknown value such as `ture` stops the server instead of starting it writable.
   - **A missing store, or one from 1.1 or older that needs an upgrade, is a startup error** with the command that fixes it, because creating or upgrading it would be a write.
   - **Index settings come from the store.** `LOCUS_ANALYZER`, `LOCUS_CHUNKING` and `LOCUS_INDEX_BACKEND` are ignored: applying them rewrites the index.
-  - **It sees updates made by another process.** Such a store is always indexed from outside, so each call checks whether the files changed and then drops the in-memory cache. A writable server still serves cached results until it indexes something itself, as before.
+  - **It sees updates made by another process.** Such a store is always indexed from outside, so each call checks whether the files changed and then drops the in-memory cache. A writable server still serves cached results until it indexes something itself, as before. A cluster's registry is followed the same way, and a node that cannot be opened is named under `unavailable` in the reply instead of being left out in silence.
   - It limits changes, not reading or the network: `locus_retrieve_read` with `llm: true` still calls the model you configured, and `full` still has tools that read a path you give them.
   - OMPA's server takes the same `--read-only`, with `OMPA_MCP_READ_ONLY`.
 

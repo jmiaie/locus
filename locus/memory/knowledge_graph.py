@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
 
-from .._sqlite import connect
+from .._sqlite import add_column, connect
 
 if TYPE_CHECKING:
     from .entity_resolver import EntityResolver
@@ -84,7 +84,7 @@ class TemporalKG:
                 # 1 = produced by populate_from_text (re-derivable from the file);
                 # 0 = asserted via add_triple / add_fact.  Only extracted triples
                 # are replaced when a file is re-indexed or forgotten.
-                conn.execute("ALTER TABLE triples ADD COLUMN extracted INTEGER DEFAULT 0")
+                add_column(conn, "triples", "extracted", "INTEGER DEFAULT 0")
 
     def _conn(self) -> sqlite3.Connection:
         return connect(self.db_path, self.read_only, self._SCHEMA)

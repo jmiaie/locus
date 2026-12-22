@@ -50,6 +50,8 @@ class LocusCluster:
         self._reranker_factory = reranker_factory
         self.read_only = bool(read_only)
         self._nodes: dict[str, LocusEngine] = {}
+        #: Registered nodes that could not be opened, with the reason.
+        self.unavailable: dict[str, str] = {}
         if self.registry_path.exists():
             self._load()
 
@@ -82,6 +84,18 @@ class LocusCluster:
         if self.read_only:
             raise ReadOnlyStoreError("This cluster is read-only; its registry cannot be changed")
 
+    def refresh(self) -> None:
+        """Follow the registry and every node's store as they are on disk now.
+
+        For a read-only cluster, which others change from outside. A node that
+        could not be opened is tried again. Does nothing on a writable one.
+        """
+        if not self.read_only or not self.registry_path.exists():
+            return
+        self._load()
+        for engine in self._nodes.values():
+            engine.refresh()
+
     def get_node(self, name: str) -> LocusEngine | None:
         return self._nodes.get(name)
 
@@ -103,6 +117,7 @@ class LocusCluster:
         Query all nodes (or a subset) and fuse results via RRF.
         Provenance is prefixed with the node name: "jarv:bm25", "kai:kg".
         """
+        self.refresh()
         targets = (
             {k: v for k, v in self._nodes.items() if k in nodes}
             if nodes
@@ -125,8 +140,7 @@ class LocusCluster:
     # ------------------------------------------------------------------
 
     def list_nodes(self) -> list[dict]:
-        for engine in self._nodes.values():
-            engine.refresh()
+        self.refresh()
         return [
             {
                 "name": name,
@@ -163,11 +177,20 @@ class LocusCluster:
     def _load(self) -> None:
         try:
             data = json.loads(self.registry_path.read_text(encoding="utf-8"))
+            nodes: dict[str, LocusEngine] = {}
+            unavailable: dict[str, str] = {}
             for name, store_path in data.get("nodes", {}).items():
+                held = self._nodes.get(name)
+                if held is not None and str(held.store_path) == str(Path(store_path)):
+                    nodes[name] = held
+                    continue
                 try:
-                    self._nodes[name] = self._engine(store_path)
+                    nodes[name] = self._engine(store_path)
                     logger.info("Loaded cluster node: %s", name)
                 except Exception as e:
-                    logger.warning("Could not load node %s: %s", name, e)
+                    unavailable[name] = str(e)
+                    if name not in self.unavailable:
+                        logger.warning("Could not load node %s: %s", name, e)
+            self._nodes, self.unavailable = nodes, unavailable
         except Exception as e:
             logger.warning("Could not load cluster registry %s: %s", self.registry_path, e)
