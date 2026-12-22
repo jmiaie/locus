@@ -62,6 +62,8 @@ This is structurally impossible with vector search. No cosine score has a "why."
 ### MCP Integration
 - **48 tools** spanning retrieval, KG operations, reasoning, bulletin management, cluster, evaluation, export, snapshots, annotations and relevance feedback. The default `core` profile serves the retrieval subset; `--profile full` or `LOCUS_MCP_PROFILE=full` serves them all ([tool profiles](tools.md#tool-profiles))
 - **Tool annotations**: every tool carries `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, so clients can auto-approve read-only tools
+- **Read-only mode** - `--read-only` or `LOCUS_MCP_READ_ONLY=1` serves only the tools that change nothing and opens the store read-only ([read-only mode](tools.md#read-only-mode))
+- **Citations** - every hit carries its source path, line range and the SHA-256 of the file as indexed ([citations](tools.md#citations))
 - **MCP Resources** - all indexed documents browsable as `locus://doc/{path}`
 - **4 MCP Prompts** - live-context templates pre-filled with retrieved knowledge before sending to the model
 - **HTTP transport** - `locus serve` binds `127.0.0.1` by default; any other host requires `--token <secret>`. No CORS headers unless you pass `--cors-origin <origin>`

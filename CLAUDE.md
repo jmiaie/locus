@@ -30,6 +30,8 @@ locus --help             # CLI entry point
 
 **MCP server handles three protocols** — stdio (default), HTTP JSON-RPC (`locus serve`), and it announces `tools + resources + prompts` capabilities on `initialize`.
 
+**Read-only mode trusts `readOnlyHint`** - `--read-only` serves the tools marked `_ro(...)` in `TOOL_ANNOTATIONS`, so a new tool's annotation is a permission, not only a hint. `tests/test_read_only.py` calls every tool and compares the store on disk. Any new SQLite file must be opened through `locus/_sqlite.py`.
+
 ## Architecture layers
 
 ```
@@ -73,6 +75,7 @@ Extras:     LocusWatcher · LocusEval · OMPABridge · LocusDoctor · KGExporter
 | `locus/context/bulletin.py` | `ContextBulletin` — tiered, SQLite-persistent |
 | `locus/mcp/server.py` | MCP JSON-RPC loop + `_call_tool()` dispatch |
 | `locus/mcp/prompts.py` | 4 live-context MCP prompt templates |
+| `locus/_sqlite.py` | `connect()`: every store database, writable or `mode=ro` |
 | `locus/cluster.py` | `LocusCluster` — multi-node, JSON registry |
 | `locus/bridge/ompa.py` | `OMPABridge` — OMPA vault importer |
 | `locus/eval.py` | `LocusEval` — Recall@K, MRR benchmark |

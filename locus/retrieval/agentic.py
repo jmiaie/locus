@@ -56,6 +56,7 @@ class ReadResult:
                     "score": report_score(c.score),
                     "provenance": c.provenance,
                     "content": c.content,
+                    "citation": c.citation,
                 }
                 for c in self.chunks
             ],

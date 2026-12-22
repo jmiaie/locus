@@ -183,6 +183,9 @@ def main() -> None:
                     'pip install "locus-rag[dense-lite]" and downloads an 87 MB model on first use). '
                     "Overrides env LOCUS_MCP_RERANK.")
     p_mcp.add_argument("--rerank", choices=("off", "dense"), default=None, help=_rerank_help)
+    _read_only_help = ("Serve only the tools that change nothing, and open the store read-only. "
+                       "Also on with env LOCUS_MCP_READ_ONLY=1.")
+    p_mcp.add_argument("--read-only", action="store_true", help=_read_only_help)
 
     p_serve = sub.add_parser("serve", help="Start the HTTP JSON-RPC server")
     p_serve.add_argument("--host",  default=os.environ.get("LOCUS_HTTP_HOST", "127.0.0.1"),
@@ -198,6 +201,7 @@ def main() -> None:
     p_serve.add_argument("--cors-origin", default=None, help="Allowed browser origin (CORS off by default)")
     p_serve.add_argument("--profile", choices=("core", "full"), default=None, help=_profile_help)
     p_serve.add_argument("--rerank", choices=("off", "dense"), default=None, help=_rerank_help)
+    p_serve.add_argument("--read-only", action="store_true", help=_read_only_help)
 
     # ----------------------------------------------------------------
     # Watch
@@ -340,26 +344,32 @@ def main() -> None:
     # Dispatch — non-engine commands first
     # ----------------------------------------------------------------
     if args.cmd == "mcp":
-        from .mcp.server import main as mcp_main
+        from .mcp.server import _get_engine, main as mcp_main
         from .mcp.rerank import resolve_rerank, set_mode
-        from .mcp.tools import resolve_profile
+        from .mcp.tools import resolve_profile, resolve_read_only
+        store = args.mcp_store or args.store
         try:
             profile = resolve_profile(args.profile)
             rerank = set_mode(resolve_rerank(args.rerank))
+            read_only = resolve_read_only(args.read_only)
+            if read_only:  # a store that cannot be opened is a startup error, not a traceback
+                _get_engine(store, read_only)
         except (ValueError, RuntimeError) as e:
             print(f"error: {e}", file=sys.stderr)
             sys.exit(2)
-        mcp_main(store_path=args.mcp_store or args.store, profile=profile, rerank=rerank)
+        mcp_main(store_path=store, profile=profile, rerank=rerank, read_only=read_only)
         return
 
     if args.cmd == "serve":
         import logging
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-        from .core import LocusEngine
+        from .core import LocusEngine, ReadOnlyStoreError
         from .mcp.http_server import resolve_token, serve
         from .mcp.rerank import make_reranker, resolve_rerank, set_mode, startup_hint
+        from .mcp.tools import resolve_read_only
         try:
             set_mode(resolve_rerank(args.rerank))
+            read_only = resolve_read_only(args.read_only)
         except (ValueError, RuntimeError) as e:
             print(f"error: {e}", file=sys.stderr)
             sys.exit(2)
@@ -368,14 +378,14 @@ def main() -> None:
             if startup_hint():
                 logging.getLogger("locus").info(startup_hint())
             serve(
-                LocusEngine(store_path=args.store, reranker=make_reranker()),
+                LocusEngine(store_path=args.store, reranker=make_reranker(), read_only=read_only),
                 host=args.host,
                 port=args.port,
                 token=token,
                 cors_origin=args.cors_origin,
                 profile=args.profile,
             )
-        except ValueError as e:
+        except (ValueError, ReadOnlyStoreError) as e:
             print(f"error: {e}", file=sys.stderr)
             sys.exit(2)
         return
@@ -507,6 +517,7 @@ def main() -> None:
                 {"chunk_id": c.chunk_id, "doc_path": c.doc_path,
                  "score": report_score(c.score), "provenance": c.provenance,
                  "content": c.content[:400] if not c.spans else c.content,
+                 "citation": c.citation,
                  **({"spans": c.spans} if c.spans else {})}
                 for c in chunks
             ], indent=2))

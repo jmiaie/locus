@@ -11,6 +11,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from ._sqlite import connect
+
 
 class AnnotationStore:
     _SCHEMA = """
@@ -25,13 +27,15 @@ class AnnotationStore:
     CREATE INDEX IF NOT EXISTS idx_ann_chunk_id ON annotations(chunk_id);
     """
 
-    def __init__(self, db_path: str | Path) -> None:
+    def __init__(self, db_path: str | Path, read_only: bool = False) -> None:
         self.db_path = str(db_path)
-        with sqlite3.connect(self.db_path) as conn:
-            conn.executescript(self._SCHEMA)
+        self.read_only = read_only
+        if not read_only:
+            with self._conn() as conn:
+                conn.executescript(self._SCHEMA)
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self.db_path)
+        return connect(self.db_path, self.read_only, self._SCHEMA)
 
     # ------------------------------------------------------------------
     # Write

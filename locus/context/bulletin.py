@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .._sqlite import connect
+
 logger = logging.getLogger(__name__)
 
 TIER0_MAX = 10
@@ -61,9 +63,11 @@ class ContextBulletin:
         self,
         archive_path: Optional[Path] = None,
         db_path: Optional[Path] = None,
+        read_only: bool = False,
     ):
         self.archive_path = Path(archive_path) if archive_path else None
         self.db_path = Path(db_path) if db_path else None
+        self.read_only = read_only
 
         self._tier0: list[BulletinEntry] = []
         self._tier1: list[BulletinEntry] = []
@@ -78,14 +82,17 @@ class ContextBulletin:
     # ------------------------------------------------------------------
 
     def _init_db(self) -> None:
-        with sqlite3.connect(str(self.db_path)) as conn:
+        if self.read_only:
+            return
+        with self._conn() as conn:
             conn.executescript(_SCHEMA)
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(str(self.db_path))
+        return connect(self.db_path, self.read_only, _SCHEMA)
 
     def _load(self) -> None:
-        """Reconstruct tier0/tier1 from SQLite on startup."""
+        """Reconstruct tier0/tier1 from SQLite (on startup, and when a read-only engine reloads)."""
+        self._tier0, self._tier1, self._all = [], [], {}
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT chunk_id, doc_path, content, base_score, hits, "

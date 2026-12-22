@@ -174,8 +174,10 @@ TOOLS: dict[str, dict] = {
             "as_of selects hybrid unless mode is set. Hybrid re-ranks the BM25 candidates. "
             "Each hit has date and tags when its document's frontmatter has them. "
             "limit above 20 is capped at 20. Content is cut to 600 characters unless "
-            "full_content is true or parent is set. An empty store adds hint telling "
-            "you to call locus_index. "
+            "full_content is true or parent is set. citation gives each hit's source path, "
+            "line range and content_sha256, the SHA-256 of the file as it was indexed; hash "
+            "the file and compare to see whether it changed since. "
+            "An empty store adds hint telling you to call locus_index. "
             "Use locus_retrieve_read for a multi-step question, locus_prepare_context "
             "for one packed prompt, locus_multi_retrieve to fuse several wordings, "
             "locus_cluster_retrieve to search other nodes. "
@@ -1264,6 +1266,36 @@ def profile_tools(profile: str | None) -> tuple[str, ...]:
     if profile is None:
         return PROFILES["full"]
     return PROFILES[profile]
+
+
+# ----------------------------------------------------------------------
+# Read-only mode
+# ----------------------------------------------------------------------
+# --read-only or LOCUS_MCP_READ_ONLY=1 serves only the tools whose readOnlyHint
+# is true (in whichever profile is active) and opens the store with SQLite's
+# mode=ro. OMPA's server takes the same flag and OMPA_MCP_READ_ONLY.
+
+READ_ONLY_ENV = "LOCUS_MCP_READ_ONLY"
+
+
+def resolve_read_only(flag: bool = False, environ: dict | None = None) -> bool:
+    """True when *flag* is set or $LOCUS_MCP_READ_ONLY says so.
+
+    Either one turns it on and neither turns the other off, so a client that
+    adds arguments cannot loosen what the environment fixed. Raises ValueError
+    for a value that is not a yes or no: a typo must not start a writable server.
+    """
+    import os
+    env = os.environ if environ is None else environ
+    raw = (env.get(READ_ONLY_ENV) or "").strip().lower()
+    if raw not in ("", "0", "false", "no", "off", "1", "true", "yes", "on"):
+        raise ValueError(f"Unknown {READ_ONLY_ENV} value {raw!r}; use 1 or 0")
+    return bool(flag) or raw in ("1", "true", "yes", "on")
+
+
+def read_only_tool(name: str) -> bool:
+    """True if *name* may be called in read-only mode."""
+    return TOOL_ANNOTATIONS[name]["readOnlyHint"]
 
 
 # ----------------------------------------------------------------------

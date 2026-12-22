@@ -133,6 +133,7 @@ class LocusReranker:
                 content=c.content,
                 provenance=c.provenance + ("+r" if new_score != c.score else ""),
                 entities=c.entities,
+                citation=c.citation,
             )
             for c, new_score in boosted
         ]

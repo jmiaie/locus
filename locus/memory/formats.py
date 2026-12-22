@@ -84,6 +84,7 @@ class Document:
     text: str
     markdown: bool = True   # honour frontmatter and ``#`` headings
     prose: bool = True      # run KG prose / tag extraction
+    lines: bool = True      # line N of ``text`` is line N of the source file
 
 
 def load_text(path: Path) -> Document:
@@ -92,17 +93,31 @@ def load_text(path: Path) -> Document:
     Raises ``OSError`` if the file cannot be read.  Markdown and unknown
     types come back exactly as ``Path.read_text`` returns them.
     """
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
-    return convert_text(text, Path(path).suffix)
+    return decode_document(Path(path).read_bytes(), Path(path).suffix)
+
+
+def decode_document(raw: bytes, ext: str) -> Document:
+    """The document in *raw*, the bytes of a file with extension *ext*.
+
+    Split from :func:`load_text` so indexing can hash the same bytes it chunks:
+    reading the file twice let an edit in between pair one version's text with
+    the other version's SHA-256.
+    """
+    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    lone_cr = "\r" in text  # a line break to Python, not to ``sed`` or an editor
+    doc = convert_text(text.replace("\r", "\n"), ext)
+    if lone_cr:
+        doc.lines = False
+    return doc
 
 
 def convert_text(text: str, ext: str) -> Document:
     """Convert *text* as :func:`load_text` would for a file with extension *ext*."""
     ext = ext.lower()
     if ext in HTML_EXTENSIONS:
-        return Document(html_to_text(text))
+        return Document(html_to_text(text), lines=False)
     if ext == ".rst":
-        return Document(rst_to_markdown(text))
+        return Document(rst_to_markdown(text), lines=False)
     if ext == ".adoc":
         return Document(adoc_to_markdown(text))
     if ext == ".txt":

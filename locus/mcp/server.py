@@ -23,6 +23,9 @@ retrieval-focused tool set) unless ``--profile full`` or
 Dense re-rank: off by default. ``--rerank dense`` or ``LOCUS_MCP_RERANK=dense``
 re-ranks every search with embeddings (needs ``locus-rag[dense-lite]``); see
 :mod:`locus.mcp.rerank`.
+
+Read-only: ``--read-only`` or ``LOCUS_MCP_READ_ONLY=1`` lists and runs only the
+tools that change nothing, in either profile, and opens the store read-only.
 """
 
 import argparse
@@ -34,14 +37,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..core import LocusEngine, __version__, expand_home, result_metadata
-from ..hints import EMPTY_STORE_MCP, index_hint, report_score, store_is_empty
+from ..hints import EMPTY_STORE_MCP, EMPTY_STORE_READ_ONLY, index_hint, report_score, store_is_empty
 from .tools import (
     CORE_TOOLS,
     PROFILE_ENV,
+    READ_ONLY_ENV,
     TOOL_ANNOTATIONS,
     TOOLS,
     profile_tools,
+    read_only_tool,
     resolve_profile,
+    resolve_read_only,
 )
 from .prompts import list_prompts, render_prompt
 from . import rerank as _rerank
@@ -58,30 +64,31 @@ _clusters: dict[str, "LocusCluster"] = {}
 # The re-rank mode each cached engine / cluster was built with: a cached one
 # built under another mode is rebuilt, so a server started again in the same
 # process (main() called twice) never keeps the previous --rerank setting.
-_engine_modes: dict[str, str] = {}
-_cluster_modes: dict[str, str] = {}
+_engine_modes: dict[str, tuple] = {}
+_cluster_modes: dict[str, tuple] = {}
 # Store configured by --store (or main(store_path=...)); used when a call omits store_path
 _default_store: str = ".locus"
 
 
-def _get_engine(store_path: str | None = None) -> LocusEngine:
+def _get_engine(store_path: str | None = None, read_only: bool = False) -> LocusEngine:
     if store_path is None:
         store_path = _default_store
-    mode = _rerank.get_mode()
+    mode = (_rerank.get_mode(), read_only)
     if store_path not in _engines or _engine_modes.get(store_path) != mode:
         _engines[store_path] = LocusEngine(
-            store_path=store_path, reranker=_rerank.make_reranker()
+            store_path=store_path, reranker=_rerank.make_reranker(), read_only=read_only
         )
         _engine_modes[store_path] = mode
     return _engines[store_path]
 
 
-def _get_cluster(cluster_path: str):
-    mode = _rerank.get_mode()
+def _get_cluster(cluster_path: str, read_only: bool = False):
+    mode = (_rerank.get_mode(), read_only)
     if cluster_path not in _clusters or _cluster_modes.get(cluster_path) != mode:
         from ..cluster import LocusCluster
         _clusters[cluster_path] = LocusCluster(
-            registry_path=cluster_path, reranker_factory=_rerank.make_reranker
+            registry_path=cluster_path, reranker_factory=_rerank.make_reranker,
+            read_only=read_only,
         )
         _cluster_modes[cluster_path] = mode
     return _clusters[cluster_path]
@@ -105,10 +112,24 @@ def profile_startup_hint(profile: str) -> str | None:
     )
 
 
-def _list_tools(profile: str | None = None) -> dict:
-    """tools/list result. ``profile=None`` lists every tool (no gating)."""
+def read_only_startup_hint(profile: str) -> str:
+    """The stderr line that says the server is read-only."""
+    served = sum(read_only_tool(name) for name in profile_tools(profile))
+    return (
+        f"locus: read-only mode; {served} of the {profile} profile's "
+        f"{len(profile_tools(profile))} tools are served, and the store is opened read-only."
+    )
+
+
+def _list_tools(profile: str | None = None, read_only: bool = False) -> dict:
+    """tools/list result. ``profile=None`` lists every tool (no gating).
+
+    *read_only* leaves out every tool that can change something, and ``track``.
+    """
     tools = []
     for name in profile_tools(profile):
+        if read_only and not read_only_tool(name):
+            continue
         spec = TOOLS[name]
         description = spec["description"]
         if profile == "core" and name == "locus_status":
@@ -117,6 +138,9 @@ def _list_tools(profile: str | None = None) -> dict:
         schema = spec["input_schema"]
         if profile == "core":
             schema = _without_store_path(schema)
+        if read_only and "track" in schema["properties"]:
+            schema = {**schema, "properties": {k: v for k, v in schema["properties"].items() if k != "track"}}
+            description += " This server is read-only: track is off and cannot be turned on."
         tools.append({
             "name": name,
             "title": annotations["title"],
@@ -149,6 +173,17 @@ def _hidden_tool_error(name: str, profile: str) -> dict:
         ),
         "tool": name,
         "profile": profile,
+    }
+
+
+def _read_only_error(name: str) -> dict:
+    return {
+        "error": (
+            f"{name} is not available: this Locus MCP server is read-only. "
+            f"To allow changes, restart it without --read-only and without {READ_ONLY_ENV}."
+        ),
+        "tool": name,
+        "read_only": True,
     }
 
 
@@ -258,6 +293,7 @@ def _store_path_error(store_path: str, engine: LocusEngine | None) -> str | None
 
 def _resolve_engine(
     arguments: dict, engine: LocusEngine | None, profile: str | None = None,
+    read_only: bool = False,
 ) -> LocusEngine | dict:
     """Pick the engine for a tool call.
 
@@ -280,10 +316,10 @@ def _resolve_engine(
                 return {"error": error}
         elif _has_traversal(store_path):
             return {"error": "Invalid store_path"}
-        return _get_engine(store_path)
+        return _get_engine(store_path, read_only)
     if engine is not None:
         return engine
-    return _get_engine(_default_store)
+    return _get_engine(_default_store, read_only)
 
 
 def _call_tool(
@@ -291,26 +327,39 @@ def _call_tool(
     arguments: dict,
     engine: LocusEngine | None = None,
     profile: str | None = None,
+    read_only: bool = False,
 ) -> dict:
-    """Run one tool. ``profile=None`` allows every tool (no gating)."""
+    """Run one tool. ``profile=None`` allows every tool (no gating).
+
+    With *read_only*, a tool that can change something is refused before it
+    runs, ``track`` is off whatever the call says, and any other store the call
+    names is opened read-only too. A read-only *engine* turns the mode on.
+    """
+    read_only = read_only or bool(engine is not None and engine.read_only)
     if name not in TOOLS:
         return {"error": f"Unknown tool: {name}"}
+    if read_only and not read_only_tool(name):
+        # Before the profile check: "restart with --profile full" would not help.
+        return _read_only_error(name)
     if name not in profile_tools(profile):
         return _hidden_tool_error(name, profile)
+    if read_only and "track" in arguments:
+        arguments = {**arguments, "track": False}
 
     try:
         # Cluster tools — separate code path
         if name in ("locus_cluster_retrieve", "locus_add_node", "locus_remove_node", "locus_list_nodes"):
-            return _handle_cluster_tool(name, arguments)
+            return _handle_cluster_tool(name, arguments, read_only)
 
         # locus_restore's store_path is the restore *target*, not the store to query
         if name == "locus_restore":
             return _restore(arguments)
 
-        resolved = _resolve_engine(arguments, engine, profile)
+        resolved = _resolve_engine(arguments, engine, profile, read_only)
         if isinstance(resolved, dict):
             return resolved
         engine = resolved
+        engine.refresh()
 
         if name == "locus_index":
             if arguments.get("context_llm"):
@@ -372,7 +421,7 @@ def _call_tool(
                 use_links=bool(arguments.get("use_links", True)),
                 intent=intent,
                 mode=arguments.get("mode"),
-                track=bool(arguments.get("track", True)),
+                track=bool(arguments.get("track", not read_only)),
                 filters=arguments.get("filters") or None,
                 expansion=arguments.get("expansion") or None,
                 parent=arguments.get("parent") or None,
@@ -389,6 +438,7 @@ def _call_tool(
                         "provenance": c.provenance,
                         "content": c.content if (full_content or c.spans) else c.content[:600],
                         "entities": c.entities or [],
+                        "citation": c.citation,
                         **({"spans": c.spans} if c.spans else {}),
                         # Frontmatter date/tags, so an agent need not call locus_explain per hit.
                         **result_metadata(fms.get(c.doc_path, {})),
@@ -397,7 +447,7 @@ def _call_tool(
                 ],
             }
             if not chunks and store_is_empty(engine):
-                out["hint"] = EMPTY_STORE_MCP
+                out["hint"] = EMPTY_STORE_READ_ONLY if read_only else EMPTY_STORE_MCP
             return out
 
         if name == "locus_retrieve_read":
@@ -446,7 +496,7 @@ def _call_tool(
             for row in out["results"]:
                 row["content"] = row["content"][:600]
             if not out["results"] and store_is_empty(engine):
-                out["hint"] = EMPTY_STORE_MCP
+                out["hint"] = EMPTY_STORE_READ_ONLY if read_only else EMPTY_STORE_MCP
             return out
 
         if name == "locus_explain":
@@ -623,6 +673,7 @@ def _call_tool(
                         "score": report_score(c.score),
                         "provenance": c.provenance,
                         "content": c.content[:600],
+                        "citation": c.citation,
                     }
                     for c in chunks
                 ],
@@ -700,11 +751,16 @@ def _restore(arguments: dict) -> dict:
     )
 
 
-def _handle_cluster_tool(name: str, arguments: dict) -> dict:
+def _unavailable_nodes(cluster) -> dict:
+    """Say which registered nodes a read-only server could not search, if any."""
+    return {"unavailable": cluster.unavailable} if cluster.read_only and cluster.unavailable else {}
+
+
+def _handle_cluster_tool(name: str, arguments: dict, read_only: bool = False) -> dict:
     cluster_path = arguments.get("cluster_path", "")
     if not cluster_path or _has_traversal(cluster_path):
         return {"error": "Invalid cluster_path"}
-    cluster = _get_cluster(cluster_path)
+    cluster = _get_cluster(cluster_path, read_only)
 
     if name == "locus_cluster_retrieve":
         chunks = cluster.retrieve(
@@ -721,9 +777,11 @@ def _handle_cluster_tool(name: str, arguments: dict) -> dict:
                     "score": report_score(c.score),
                     "provenance": c.provenance,
                     "content": c.content[:600],
+                    "citation": c.citation,
                 }
                 for c in chunks
-            ]
+            ],
+            **_unavailable_nodes(cluster),
         }
 
     if name == "locus_add_node":
@@ -733,7 +791,7 @@ def _handle_cluster_tool(name: str, arguments: dict) -> dict:
         return cluster.remove_node(arguments["name"])
 
     if name == "locus_list_nodes":
-        return {"nodes": cluster.list_nodes()}
+        return {"nodes": cluster.list_nodes(), **_unavailable_nodes(cluster)}
 
     return {"error": f"Unhandled cluster tool: {name}"}
 
@@ -785,7 +843,8 @@ def _error(req_id, code: int, message: str) -> dict:
 
 
 def main(
-    store_path: str = ".locus", profile: str | None = None, rerank: str | None = None
+    store_path: str = ".locus", profile: str | None = None, rerank: str | None = None,
+    read_only: bool = False,
 ) -> None:
     """Run the stdio server.
 
@@ -795,14 +854,26 @@ def main(
     ``rerank`` is ``"off"`` or ``"dense"``; ``None`` reads ``LOCUS_MCP_RERANK``
     and falls back to ``off``. An unknown name raises ValueError, and
     ``"dense"`` without its optional extra raises RuntimeError.
+
+    ``read_only`` serves only the tools that change nothing and opens the store
+    read-only; ``LOCUS_MCP_READ_ONLY=1`` does the same. A store that is missing
+    or needs an upgrade then raises ReadOnlyStoreError.
     """
     global _default_store
     profile = resolve_profile(profile)
+    read_only = resolve_read_only(read_only)
     _rerank.set_mode(_rerank.resolve_rerank(rerank))
     store_path = str(store_path)
     _default_store = store_path
-    default_engine = _get_engine(store_path)
-    for hint in (profile_startup_hint(profile), _rerank.startup_hint()):
+    default_engine = _get_engine(store_path, read_only)
+    # Resources and prompts take a store_path too. They have never been held to
+    # the profile's rule for it; a read-only server holds them to it.
+    params_profile = profile if read_only else None
+    for hint in (
+        profile_startup_hint(profile),
+        read_only_startup_hint(profile) if read_only else None,
+        _rerank.startup_hint(),
+    ):
         if hint:
             print(hint, file=sys.stderr, flush=True)
 
@@ -835,7 +906,7 @@ def main(
                 })
 
             elif method == "tools/list":
-                _send({"jsonrpc": "2.0", "id": req_id, "result": _list_tools(profile)})
+                _send({"jsonrpc": "2.0", "id": req_id, "result": _list_tools(profile, read_only)})
 
             elif method == "tools/call":
                 result = _call_tool(
@@ -843,19 +914,20 @@ def main(
                     arguments=params.get("arguments", {}),
                     engine=default_engine,
                     profile=profile,
+                    read_only=read_only,
                 )
                 _send({"jsonrpc": "2.0", "id": req_id, "result": _tool_response(result)})
 
             # Resources
             elif method == "resources/list":
-                engine = _resolve_engine(params, default_engine)
+                engine = _resolve_engine(params, default_engine, params_profile, read_only)
                 if isinstance(engine, dict):
                     _send(_error(req_id, -32602, engine["error"]))
                     continue
                 _send({"jsonrpc": "2.0", "id": req_id, "result": _handle_resources_list(engine)})
 
             elif method == "resources/read":
-                engine = _resolve_engine(params, default_engine)
+                engine = _resolve_engine(params, default_engine, params_profile, read_only)
                 if isinstance(engine, dict):
                     _send(_error(req_id, -32602, engine["error"]))
                     continue
@@ -871,7 +943,7 @@ def main(
                 })
 
             elif method == "prompts/get":
-                engine = _resolve_engine(params, default_engine)
+                engine = _resolve_engine(params, default_engine, params_profile, read_only)
                 if isinstance(engine, dict):
                     _send(_error(req_id, -32602, engine["error"]))
                     continue
@@ -910,13 +982,17 @@ def cli(argv: list[str] | None = None) -> None:
     parser.add_argument("--store", default=".locus")
     add_profile_argument(parser)
     add_rerank_argument(parser)
+    add_read_only_argument(parser)
     args = parser.parse_args(argv)
     try:
         profile = resolve_profile(args.profile)
         rerank = _rerank.set_mode(_rerank.resolve_rerank(args.rerank))
+        read_only = resolve_read_only(args.read_only)
+        if read_only:  # a store that cannot be opened is a startup error, not a traceback
+            _get_engine(args.store, read_only)
     except (ValueError, RuntimeError) as e:
         parser.exit(2, f"error: {e}\n")
-    main(store_path=args.store, profile=profile, rerank=rerank)
+    main(store_path=args.store, profile=profile, rerank=rerank, read_only=read_only)
 
 
 def add_profile_argument(parser: argparse.ArgumentParser) -> None:
@@ -931,6 +1007,18 @@ def add_profile_argument(parser: argparse.ArgumentParser) -> None:
         ),
     )
 
+
+
+def add_read_only_argument(parser: argparse.ArgumentParser) -> None:
+    """Add --read-only to an argparse parser (shared by every way to start a server)."""
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help=(
+            "Serve only the tools that change nothing, and open the store read-only. "
+            f"Also on with env {READ_ONLY_ENV}=1."
+        ),
+    )
 
 
 def add_rerank_argument(parser: argparse.ArgumentParser) -> None:
