@@ -42,6 +42,53 @@ def _unquote_scalar(value: str) -> str:
     return v
 
 
+def _strip_comment(value: str) -> str:
+    """Drop a trailing YAML comment (``#`` preceded by whitespace) outside quotes.
+
+    A ``#`` inside quotes, or with no whitespace before it (``C#``, ``#ops``),
+    is part of the value.  A quote opens a quoted scalar only at the start of
+    a value or item, so the apostrophe in ``don't`` is ordinary text.
+    """
+    quote = ""
+    item_start = True
+    for i, ch in enumerate(value):
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in '\'"' and item_start:
+            quote = ch
+            item_start = False
+            continue
+        if ch == "#" and i > 0 and value[i - 1] in " \t":
+            return value[:i].rstrip()
+        if ch in ",[":
+            item_start = True
+        elif not ch.isspace():
+            item_start = False
+    return value
+
+
+def _is_key_line(line: str) -> bool:
+    """True when *line* starts a new ``key:`` frontmatter entry."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("#", "-", "[", "]")) or ":" not in stripped:
+        return False
+    key = stripped.partition(":")[0].strip()
+    return bool(key) and not key.startswith(("'", '"'))
+
+
+def _flow_closes_before_next_key(lines: list[str], start: int) -> bool:
+    """True when a multi-line inline list that has reached a ``key:`` line at
+    *start* still closes: a later line ends with ``]`` before any other key."""
+    for line in lines[start + 1:]:
+        if _is_key_line(line):
+            return False
+        if _strip_comment(line.strip()).endswith("]"):
+            return True
+    return False
+
+
 def _split_flow_items(inner: str) -> list[str]:
     """Split a YAML flow-list body on commas, honouring quotes."""
     items: list[str] = []
@@ -96,6 +143,10 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
     (``tags:`` followed by ``- item`` lines, indented or not). Keys are stored
     lower-case so ``Tags`` and ``tags`` filter the same way. Other YAML
     (nested maps, folded scalars) is kept as text on that key.
+    A trailing comment (``#`` after whitespace, outside quotes) is dropped
+    from list items and inline lists.  An inline list that is never closed
+    keeps the items written before the next ``key:`` line or the end of the
+    block, and does not consume that key.
     """
     if not text.startswith("---"):
         return {}, text
@@ -120,18 +171,31 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
             continue
         val = raw_val.strip()
         # Multi-line flow list: ``tags: [`` then items until ``]``.
+        if val.startswith("["):
+            # Only list values lose a trailing comment; plain scalars keep theirs.
+            val = _strip_comment(val)
         if val.startswith("[") and not val.endswith("]"):
             parts = [val]
             i += 1
+            closed = False
             while i < len(lines):
-                parts.append(lines[i].strip())
-                if lines[i].strip().endswith("]"):
+                # A later ``key:`` line ends an unterminated list, so the
+                # fields after it are still read.
+                if _is_key_line(lines[i]) and not _flow_closes_before_next_key(lines, i):
                     break
+                part = _strip_comment(lines[i].strip())
+                parts.append(part)
                 i += 1
+                if part.endswith("]"):
+                    closed = True
+                    break
             joined = " ".join(parts)
-            parsed = _parse_flow_list(joined)
-            meta[key] = parsed if parsed is not None else joined
-            i += 1
+            if closed:
+                parsed = _parse_flow_list(joined)
+                meta[key] = parsed if parsed is not None else joined
+            else:
+                # Unterminated: keep the items written so far, without the ``[``.
+                meta[key] = _split_flow_items(joined[1:])
             continue
         flow = _parse_flow_list(val) if val else None
         if flow is not None:
@@ -145,7 +209,7 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
                 nxt = lines[j]
                 m = re.match(r"^\s*-\s+(.*)$", nxt)
                 if m:
-                    item = _unquote_scalar(m.group(1).strip())
+                    item = _unquote_scalar(_strip_comment(m.group(1).strip()))
                     if item:
                         items.append(item)
                     j += 1

@@ -126,6 +126,106 @@ def test_explain_shows_block_list_tags(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# YAML comments and unterminated inline lists
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text,want", [
+    # A comment after a block-list item is not part of the tag.
+    ("---\ntags:\n  - a # note\n  - b\n---\nBody\n", ["a", "b"]),
+    ('---\ntags:\n  - "a b" # note\n  - b\n---\nBody\n', ["a b", "b"]),
+    ("---\ntags:\n  - don't # note\n  - b\n---\nBody\n", ["don't", "b"]),
+    ("---\r\ntags:\r\n  - a # note\r\n  - b\r\n---\r\nBody\r\n", ["a", "b"]),
+    # A comment after an inline list does not break it.
+    ("---\ntags: [a, b] # note\n---\nBody\n", ["a", "b"]),
+    ("---\r\ntags: [a, b] # note\r\n---\r\nBody\r\n", ["a", "b"]),
+    ('---\ntags: ["x, y", "c[d]"] # note\n---\nBody\n', ["x, y", "c[d]"]),
+    ("---\ntags: [a, b] # see ]\n---\nBody\n", ["a", "b"]),
+    # Comments in multi-line inline lists.
+    ("---\ntags: [\n  a,\n  b\n] # note\n---\nBody\n", ["a", "b"]),
+    ("---\ntags: [a,\n  b] # note\n---\nBody\n", ["a", "b"]),
+    ("---\ntags: [\n  a, # note\n  b\n]\n---\nBody\n", ["a", "b"]),
+])
+def test_frontmatter_tag_lists_drop_trailing_comments(text, want):
+    meta, _ = _extract_frontmatter(text)
+    assert meta.get("tags") == want
+    if not any("," in t for t in want):
+        # split_tags re-splits a list item that contains a comma (filters.py);
+        # that is separate from comment handling and not changed here.
+        assert split_tags(meta.get("tags")) == want
+
+
+def test_comment_after_inline_list_does_not_swallow_next_field():
+    meta, _ = _extract_frontmatter("---\ntags: [a, b] # note\ntitle: X\n---\nBody\n")
+    assert meta == {"tags": ["a", "b"], "title": "X"}
+    meta, _ = _extract_frontmatter("---\ntags: [\n  a,\n  b\n] # note\ntitle: X\n---\nBody\n")
+    assert meta == {"tags": ["a", "b"], "title": "X"}
+
+
+@pytest.mark.parametrize("text,want", [
+    # A # inside quotes stays.
+    ('---\ntags:\n  - "a # b"\n---\nBody\n', ["a # b"]),
+    ("---\ntags:\n  - 'a # b'\n---\nBody\n", ["a # b"]),
+    ('---\ntags: ["a # b", c]\n---\nBody\n', ["a # b", "c"]),
+    ('---\ntags: ["a # b", c] # note\n---\nBody\n', ["a # b", "c"]),
+    # A # with no whitespace before it stays (C#, and #tag style at item start).
+    ("---\ntags:\n  - C#\n  - b\n---\nBody\n", ["C#", "b"]),
+    ("---\ntags: [C#, b] # note\n---\nBody\n", ["C#", "b"]),
+    ("---\ntags:\n  - #ops\n  - b\n---\nBody\n", ["#ops", "b"]),
+    ("---\ntags: [#ops, b]\n---\nBody\n", ["#ops", "b"]),
+    ("---\ntags:\n  - a# note\n---\nBody\n", ["a# note"]),
+])
+def test_frontmatter_tags_keep_hash_inside_quotes_or_without_space(text, want):
+    meta, _ = _extract_frontmatter(text)
+    assert meta.get("tags") == want
+
+
+def test_plain_scalar_keeps_trailing_comment_text():
+    # Comment stripping applies to list values only; scalars are unchanged.
+    meta, _ = _extract_frontmatter("---\ntitle: X # note\n---\nBody\n")
+    assert meta == {"title": "X # note"}
+
+
+@pytest.mark.parametrize("text", [
+    "---\ntags: [a,\ntitle: X\n---\nBody\n",
+    "---\r\ntags: [a,\r\ntitle: X\r\n---\r\nBody\r\n",
+    "---\ntags: [a,\n  title: X\n---\nBody\n",
+    "---\ntags: [a,\n\ntitle: X\n---\nBody\n",
+    "---\ntags: [a,\ntitle: X\nfoo: [b]\n---\nBody\n",
+])
+def test_unterminated_inline_list_keeps_following_fields(text):
+    meta, _ = _extract_frontmatter(text)
+    assert meta.get("title") == "X"
+    # The unterminated list keeps the items written before the next key.
+    assert meta.get("tags") == ["a"]
+    assert not any("title" in t for t in split_tags(meta.get("tags")))
+
+
+def test_unterminated_inline_list_at_end_of_frontmatter():
+    meta, body = _extract_frontmatter("---\ntags: [a, b\n---\nBody\n")
+    assert meta == {"tags": ["a", "b"]}
+    assert body == "Body"
+
+
+def test_valid_multiline_inline_lists_still_work():
+    meta, _ = _extract_frontmatter("---\ntags: [\n  a,\n  b\n]\ntitle: X\n---\nBody\n")
+    assert meta == {"tags": ["a", "b"], "title": "X"}
+    # An item containing a colon is not mistaken for the next key.
+    meta, _ = _extract_frontmatter("---\ntags: [\n  a: b,\n  c\n]\ntitle: X\n---\nBody\n")
+    assert meta == {"tags": ["a: b", "c"], "title": "X"}
+    meta, _ = _extract_frontmatter("---\ntags: [a,\n  b\n]\ntitle: X\n---\nBody\n")
+    assert meta == {"tags": ["a", "b"], "title": "X"}
+
+
+def test_tag_filter_matches_commented_tag_lists(tmp_path):
+    eng = _index_tagged(tmp_path, {
+        "block_comment.md": "---\ntags:\n  - ops # main\n  - Runbook\n---\n# Pump\n\nThe pump valve was replaced on Tuesday.\n",
+        "flow_comment.md": "---\ntags: [ops, Runbook] # main\n---\n# Valve\n\nThe pump valve checklist lives here.\n",
+    })
+    hits = eng.retrieve("pump valve", limit=10, use_cache=False, filters={"tags": ["ops"]})
+    assert {h.doc_path for h in hits} == {"block_comment.md", "flow_comment.md"}
+
+
+# ---------------------------------------------------------------------------
 # Paraphrase / reworded questions
 # ---------------------------------------------------------------------------
 
