@@ -114,11 +114,71 @@ def expansion_model(corpus: Corpus, query: str, cfg: RM3Config) -> dict[str, flo
     return {t: w for t, w in model.items() if w > 0}
 
 
+def _rm3_rank(corpus: Corpus, model: dict[str, float], q: list[str],
+              depth: int) -> tuple[list[str], dict[str, float]]:
+    """Candidates and RM3 scores for query model *model* (original terms *q*)."""
+    cands = [cid for cid, _ in corpus.search_bm25(q, limit=depth)]
+    terms = sorted(model, key=lambda t: (-model[t], t))
+    cands += [cid for cid, _ in corpus.search_bm25(terms, limit=depth)]
+    cands = list(dict.fromkeys(cands))
+    if not cands:
+        return [], {}
+    per = corpus.score_terms(terms, cands)
+    scores = {cid: 0.0 for cid in cands}
+    for t in terms:
+        w = model[t]
+        for cid, s in per.get(t, {}).items():
+            scores[cid] += w * s
+    return cands, scores
+
+
+def _rm3_with_synonyms(
+    corpus: Corpus, query: str, limit: int, cfg: RM3Config,
+) -> list[tuple[str, float]] | None:
+    """RM3 plus phrase-aware synonyms, or None when no synonym applies.
+
+    The RM3 model is built from the user's own query terms only, so guessed
+    synonyms are never treated as words the user typed, and feedback comes
+    from the hits on those terms.
+
+    Tier 1: the plain RM3 ranking of the user's own terms, unchanged.
+    Tier 2: chunks that RM3 did not return and that match a synonym as a
+    whole phrase, ranked by their synonym score.
+    When the user's own terms match nothing, tier 1 is empty and the
+    synonym hits are returned.
+    """
+    from .synonyms import synonym_candidates, synonym_expansions, synonym_scores
+
+    syns = synonym_expansions(corpus, query)
+    if not syns:
+        return None
+    q = corpus.analyze(query)
+    tier1: list[tuple[str, float]] = []
+    model = expansion_model(corpus, query, cfg) if q else {}
+    if model:
+        depth = max(cfg.depth, limit)
+        cands, scores = _rm3_rank(corpus, model, q, depth)
+        order = corpus.chunk_order(cands)
+        tier1 = sorted(
+            ((cid, s) for cid, s in scores.items() if s > 0),
+            key=lambda kv: (-kv[1], order.get(kv[0], 0)),
+        )
+    seen = {cid for cid, _ in tier1}
+    cands2 = [cid for cid in synonym_candidates(corpus, syns) if cid not in seen]
+    syn_score = synonym_scores(corpus, syns, cands2)
+    order2 = corpus.chunk_order(cands2)
+    tier2 = sorted(syn_score.items(), key=lambda kv: (-kv[1], order2.get(kv[0], 0)))
+    return (tier1 + tier2)[:limit]
+
+
 def rm3_search(corpus: Corpus, query: str, limit: int, cfg: RM3Config | dict | None = None) -> list[tuple[str, float]]:
     """``[(chunk_id, score)]`` ranked by the RM3-expanded query (see module doc)."""
     cfg = RM3Config.from_value(cfg)
     if limit <= 0:
         return []
+    expanded = _rm3_with_synonyms(corpus, query, limit, cfg)
+    if expanded is not None:
+        return expanded
     model = expansion_model(corpus, query, cfg)
     if not model:
         return []

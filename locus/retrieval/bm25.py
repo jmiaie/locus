@@ -62,10 +62,14 @@ class BM25Retriever:
         if limit <= 0:
             return []
         if expansion is None:
+            from .synonyms import tiered_bm25
             terms = self.corpus.analyze(query)
-            if not terms:
-                return []
-            ranked = self.corpus.search_bm25(terms, limit=limit, section_ids=section_ids)
+            # Synonyms of query words the corpus never uses; None when none apply.
+            ranked = tiered_bm25(self.corpus, query, limit, section_ids)
+            if ranked is None:
+                if not terms:
+                    return []
+                ranked = self.corpus.search_bm25(terms, limit=limit, section_ids=section_ids)
             provenance = "toc" if section_ids is not None else "bm25"
         elif expansion == "rm3":
             from .prf import rm3_search
