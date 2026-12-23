@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Reworded questions whose distinctive words are absent from the store can still match.** Default BM25 and RM3 (CLI, MCP, HTTP) expand a query word or known phrase that does not occur in the store with a small built-in synonym list, and only use synonyms the store actually uses, so `vacation allowance` can find notes that say `annual leave`. A multi-word synonym counts only when the whole phrase is in a passage: `annual` alone does not match `annual leave`. Passages that match the words you typed always rank above passages that match only guessed synonyms, so `database outage` keeps the database note above an HR note that repeats `incident`. RM3 builds its model from your own words only and does not treat guessed synonyms as typed. Trailing punctuation no longer hides a phrase (`log out?`). Queries whose words all occur in the store return exactly what they did before. Limits: the vocabulary check covers the whole store before filters; a known multi-word phrase counts as present when any of its words occurs; a phrase split across two passages is not found; heading-tree search (`toc`) uses your own words only; a query made only of missing words can still return an off-topic passage when a one-word synonym has another sense. No model, no network, no new dependency.
+
 ---
 
 ## [1.7.0] - 2026-12-21

@@ -148,8 +148,9 @@ EXAMPLES: tuple[Example, ...] = (
 
 # What the demo does not show.  Printed at the end and repeated in the guide.
 LIMITS: tuple[str, ...] = (
-    "Locus matches words, not meanings. Ask for 'vacation allowance' and nothing comes back, "
-    "because the notes say 'annual leave'. An agent using Locus rewords and asks again.",
+    "Locus matches words, stems, and a short built-in synonym list. "
+    "Ask for 'vacation allowance' and the annual-leave notes come back, after any note that uses your own words. "
+    "A rewording that shares none of those still misses: 'sabbatical stipend' returns nothing.",
     "The sample folder has 14 short notes. It shows how Locus behaves. It says nothing about "
     "accuracy on your documents; the benchmark numbers and their caveats are in the README.",
     "Locus returns passages. It does not write an answer. Your agent or you read the passages.",
