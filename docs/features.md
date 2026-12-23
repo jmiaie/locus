@@ -6,7 +6,6 @@ Every feature, with its options and measured effect, plus the cluster, the OMPA 
 
 ### Retrieval
 - **BM25 on SQLite FTS5** - inverted index, so query cost tracks the matching postings, not the corpus size (100k docs: ~93 ms p50 vs ~19 s before); pure-Python fallback when FTS5 is not compiled in
-- **Synonym expansion for missing query words** - if a query word or phrase does not occur in the corpus, BM25 adds a short built-in synonym that does (for example `vacation` → `annual leave`). In-vocabulary queries are unchanged. Local, no model.
 - **Optional hybrid re-rank** - KG, link walk, structural, recency and link popularity over the BM25 candidates, fused via weighted RRF (`mode="hybrid"`)
 - **Incremental indexing** - changed files replace their chunks, postings and auto-extracted KG triples in place; `forget` removes them; `add_fact` facts are never touched
 - **Deterministic, read-only retrieval** - ties broken by index order; nothing is written unless `track=True`

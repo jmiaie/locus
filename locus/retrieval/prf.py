@@ -29,7 +29,6 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 
 from ..memory.corpus import Corpus
-from .synonyms import query_terms
 
 
 @dataclass(frozen=True)
@@ -89,7 +88,7 @@ def _feedback_terms(corpus: Corpus, chunk_ids: list[str]) -> dict[str, list[str]
 
 def expansion_model(corpus: Corpus, query: str, cfg: RM3Config) -> dict[str, float]:
     """The interpolated RM3 query model ``{term: weight}`` (weights sum to 1)."""
-    q = query_terms(corpus, query)
+    q = corpus.analyze(query)
     if not q:
         return {}
     qm = {t: c / len(q) for t, c in Counter(q).items()}
@@ -123,7 +122,7 @@ def rm3_search(corpus: Corpus, query: str, limit: int, cfg: RM3Config | dict | N
     model = expansion_model(corpus, query, cfg)
     if not model:
         return []
-    q = query_terms(corpus, query)
+    q = corpus.analyze(query)
     depth = max(cfg.depth, limit)
     cands = [cid for cid, _ in corpus.search_bm25(q, limit=depth)]
     terms = sorted(model, key=lambda t: (-model[t], t))

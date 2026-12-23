@@ -60,8 +60,7 @@ def test_each_example_button_fills_the_form_and_shows_its_expected_note(app):
 
 
 def test_free_search_validates_its_inputs(app):
-    assert "time-off" in app.search("vacation allowance", "", "any", False, 5)
-    assert "No results" in app.search("sabbatical stipend", "", "any", False, 5)
+    assert "No results" in app.search("vacation allowance", "", "any", False, 5)
     assert "YYYY-MM-DD" in app.search("carry over", "June 2025", "any", False, 5)
     assert "YYYY-MM-DD" in app.search("carry over", "2026-13-45", "any", False, 5)
     assert "any" in app.TYPES and {"runbook", "incident", "policy"} <= set(app.TYPES)

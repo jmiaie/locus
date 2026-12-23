@@ -1,4 +1,4 @@
-"""Paraphrase / reworded-query recall, and YAML list tag filtering."""
+"""YAML list tag filtering."""
 import json
 import os
 import subprocess
@@ -8,11 +8,9 @@ from pathlib import Path
 import pytest
 
 from locus.core import LocusEngine, result_metadata
-from locus.demo import NOTES_DIR
 from locus.mcp.server import _call_tool
 from locus.memory.chunker import _extract_frontmatter
 from locus.retrieval.filters import parse_tags, split_tags
-from locus.retrieval.synonyms import query_terms
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -223,53 +221,3 @@ def test_tag_filter_matches_commented_tag_lists(tmp_path):
     })
     hits = eng.retrieve("pump valve", limit=10, use_cache=False, filters={"tags": ["ops"]})
     assert {h.doc_path for h in hits} == {"block_comment.md", "flow_comment.md"}
-
-
-# ---------------------------------------------------------------------------
-# Paraphrase / reworded questions
-# ---------------------------------------------------------------------------
-
-def test_query_terms_leave_in_vocabulary_queries_unchanged(tmp_path):
-    eng = LocusEngine(store_path=tmp_path / ".locus")
-    eng.index(NOTES_DIR)
-    q = "annual leave allowance"
-    assert query_terms(eng.corpus, q) == eng.corpus.analyze(q)
-    q = "restore database from backup"
-    assert query_terms(eng.corpus, q) == eng.corpus.analyze(q)
-
-
-def test_paraphrase_vacation_finds_annual_leave_notes(tmp_path):
-    eng = LocusEngine(store_path=tmp_path / ".locus")
-    eng.index(NOTES_DIR)
-    hits = eng.retrieve("vacation allowance", limit=5, use_cache=False)
-    assert hits, "reworded question should retrieve the annual-leave notes"
-    assert any("time-off" in h.doc_path for h in hits)
-    pto = eng.retrieve("how many PTO days do staff get", limit=5, use_cache=False)
-    assert pto and any("time-off" in h.doc_path for h in pto)
-
-
-def test_paraphrase_does_not_invent_hits_for_unknown_words(tmp_path):
-    eng = LocusEngine(store_path=tmp_path / ".locus")
-    eng.index(NOTES_DIR)
-    assert eng.retrieve("sabbatical stipend", limit=5, use_cache=False) == []
-    assert eng.retrieve("xyzzy plugh", limit=5, use_cache=False) == []
-
-
-def test_exact_match_still_ranks_the_restore_runbook_first(tmp_path):
-    eng = LocusEngine(store_path=tmp_path / ".locus")
-    eng.index(NOTES_DIR)
-    hits = eng.retrieve("restore database from backup", limit=3, use_cache=False)
-    assert hits[0].doc_path == "runbooks/restore-database.md"
-    assert hits[0].provenance == "bm25"
-
-
-def test_mcp_paraphrase_retrieve(tmp_path):
-    eng = LocusEngine(store_path=tmp_path / ".locus")
-    eng.index(NOTES_DIR)
-    out = _call_tool(
-        "locus_retrieve",
-        {"query": "vacation allowance", "limit": 5, "track": False},
-        engine=eng,
-    )
-    assert out["results"]
-    assert any("time-off" in r["doc_path"] for r in out["results"])

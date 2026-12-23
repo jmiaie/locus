@@ -120,8 +120,7 @@ def _expand(selected: list[TocNode], nodes: list[TocNode]) -> list[str]:
 
 def matching_sections(corpus, query: str, k: int = TOC_K) -> list[str] | None:
     """Section ids for *query*, or None when the tree should not constrain BM25."""
-    from .synonyms import query_terms
-    terms = query_terms(corpus, query)
+    terms = corpus.analyze(query)
     if not terms:
         return None
     rows = corpus.toc_scope(terms, doc_cap=TOC_DOC_CAP)
@@ -143,8 +142,7 @@ def constrained_bm25(engine, query: str, limit: int, k: int = TOC_K):
     """
     if limit <= 0:
         return []
-    from .synonyms import query_terms
-    terms = query_terms(engine.corpus, query)
+    terms = engine.corpus.analyze(query)
     chosen = matching_sections(engine.corpus, query, k=k)
     if not chosen:
         return None

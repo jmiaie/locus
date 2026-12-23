@@ -1236,8 +1236,7 @@ class LocusEngine:
 
         if query:
             # BM25 — which query terms appear in this chunk?
-            from .retrieval.synonyms import query_terms
-            terms = once("terms", lambda: query_terms(self.corpus, query))
+            terms = once("terms", lambda: self.corpus.analyze(query))
             batch = memo.get("chunk_ids") or [chunk_id]
             matched = [
                 t for t in terms
