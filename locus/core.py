@@ -54,6 +54,7 @@ from .memory.corpus import TINY_CORPUS_DOCS, Corpus
 from .memory.knowledge_graph import TemporalKG
 from .memory.entity_resolver import EntityResolver
 from .retrieval.bm25 import BM25Retriever, ScoredChunk
+from .retrieval.equivalents import chunk_equivalents
 from .retrieval.kg_retrieval import KGRetriever, kg_source_scores
 from .retrieval.link_walker import LinkWalker
 from .retrieval.structural import StructuralRetriever, score_frontmatter
@@ -242,6 +243,7 @@ class LocusEngine:
         toc: bool | None = None,
         context_hook=None,
         read_only: bool = False,
+        meaning: bool = False,
     ):
         """
         chunking: chunk size/overlap/heading-context/boundary options (see
@@ -311,6 +313,9 @@ class LocusEngine:
         self.reranker = reranker
         if reranker is not None and callable(getattr(reranker, "bind", None)):
             reranker.bind(self)
+        self.meaning = bool(meaning)
+        from .meaning import MeaningIndex
+        self._meaning = MeaningIndex(self.store_path, read_only=self.read_only)
         self.temporal = bool(temporal)
         self.temporal_depth = int(temporal_depth)
         if self.temporal_depth < 1:
@@ -452,6 +457,8 @@ class LocusEngine:
             self._invalidate_cache()
             result = {"files": 1, "chunks": chunks, "triples": triples}
             self._fire("post_index", result=result)
+            if self.meaning or self._meaning.db_path.exists():
+                self._sync_meaning()
             return result
 
         chunks, changed = self.corpus.add_directory_changed(path, pattern=pattern)
@@ -465,6 +472,8 @@ class LocusEngine:
         if self.corpus.last_skipped_binary:
             result["skipped_binary"] = self.corpus.last_skipped_binary
         self._fire("post_index", result=result)
+        if self.meaning or self._meaning.db_path.exists():
+            self._sync_meaning()
         return result
 
     def __getstate__(self) -> dict:
@@ -513,6 +522,8 @@ class LocusEngine:
             self._invalidate_cache()
         result = {"files": 1, "chunks": chunks, "triples": triples, "doc": doc_id}
         self._fire("post_index", result=result)
+        if self.meaning or self._meaning.db_path.exists():
+            self._sync_meaning()
         return result
 
     def forget(self, doc_path: str) -> dict:
@@ -524,7 +535,8 @@ class LocusEngine:
             removed = self.corpus.remove_file(doc_path)
             triples = self.kg.remove_extracted(doc_path)
             bulletin = self.bulletin.forget_doc(doc_path)
-            self._invalidate_cache()
+            self._meaning.drop(doc_path)
+        self._invalidate_cache()
         result = {"removed_chunks": removed, "removed_triples": triples, "doc": doc_path}
         if bulletin:
             result["removed_bulletin_entries"] = bulletin
@@ -574,6 +586,7 @@ class LocusEngine:
         temporal: bool | None = None,
         reference_date=None,
         toc: bool | None = None,
+        meaning: bool | None = None,
     ) -> list[ScoredChunk]:
         """
         Retrieve the top *limit* chunks for *query*.
@@ -675,7 +688,8 @@ class LocusEngine:
                 f"|x:rm3:{rm3cfg.key()}" if expansion else "") + (f"|p:{parent}" if parent else "") + (
                 f"|r:{rr.key()}" if rr is not None else "") + (
                 f"|t:{self.temporal_depth}:" + ";".join(f"{a}/{b}" for a, b in windows) if windows else "") + (
-                f"|toc:{self.toc_sections}" if toc_on else "")
+                f"|toc:{self.toc_sections}" if toc_on else "") + (
+                "|meaning" if (self.meaning if meaning is None else meaning) else "")
             if key in self._query_cache:
                 self._cache_hits += 1
                 fused = self._query_cache[key]
@@ -718,6 +732,12 @@ class LocusEngine:
                     return self._parents(base, n, parent)
             else:
                 fetch = base
+            meaning_on = self.meaning if meaning is None else bool(meaning)
+            if meaning_on:
+                inner = fetch
+
+                def fetch(n: int) -> list[ScoredChunk]:
+                    return self._meaning_merge(query, inner(n), n, mfilter)
             fused = self._apply_filter(fetch, limit, mfilter) if mfilter else fetch(limit)
             for hit, citation in zip(fused, self.corpus.citations(fused)):
                 hit.citation = citation
@@ -731,6 +751,56 @@ class LocusEngine:
         if track:
             self._track(fused, label=mode)
         return list(fused)
+
+    def _doc_texts(self) -> dict[str, str]:
+        gen = getattr(self.corpus, "generation", None)
+        cached = getattr(self, "_meaning_texts", None)
+        if cached and cached[0] == gen:
+            return cached[1]
+        texts = {}
+        for path in self.corpus.list_docs():
+            chunks = self.corpus.get_chunks_for_doc(path)
+            texts[path] = "\n\n".join(c.content for c in chunks)
+        self._meaning_texts = (gen, texts)
+        return texts
+
+    def _sync_meaning(self) -> None:
+        self._meaning.sync(self._doc_texts())
+
+    def _meaning_merge(self, query: str, hits: list[ScoredChunk], limit: int, mfilter) -> list[ScoredChunk]:
+        """Put meaning candidates ahead of BM25 hits when they clear the cutoff."""
+        self._sync_meaning()
+        allowed = None
+        if mfilter is not None:
+            verdict = self.filter_matches(self.corpus.list_docs(), mfilter)
+            allowed = {path for path, ok in verdict.items() if ok}
+        dense = self._meaning.search(query, allowed=allowed, limit=max(limit, 5))
+        if not dense:
+            return hits
+        seen = set()
+        out: list[ScoredChunk] = []
+        by_path = {}
+        for hit in hits:
+            by_path.setdefault(hit.doc_path, hit)
+        for path, score in dense:
+            chunk = by_path.get(path)
+            if chunk is None:
+                stored = self.corpus.get_chunks_for_doc(path)
+                if not stored:
+                    continue
+                chunk = stored[0]
+                out.append(ScoredChunk(
+                    chunk.id, path, score, chunk.content, "meaning",
+                    chunk.metadata.get("entities", []),
+                ))
+            else:
+                out.append(chunk)
+            seen.add(path)
+        for hit in hits:
+            if hit.doc_path not in seen:
+                out.append(hit)
+                seen.add(hit.doc_path)
+        return out[: max(limit, len(out))]
 
     def _doc_dates(self, chunks: list[ScoredChunk]) -> dict:
         """``{doc_path: date | None}`` from each document's frontmatter ``date``."""
@@ -949,6 +1019,7 @@ class LocusEngine:
         use_links: bool = True,
         config: StreamingConfig | None = None,
         track: bool = False,
+        meaning: bool | None = None,
     ) -> Iterator[ScoredChunk]:
         """Yield chunks as each retrieval signal finishes.
 
@@ -967,6 +1038,11 @@ class LocusEngine:
         if track:
             self._require_writable("track=True")
         self.refresh()
+        if self.meaning if meaning is None else meaning:
+            for hit in self.retrieve(query, limit=limit, as_of=as_of, use_links=use_links,
+                                     track=track, meaning=True):
+                yield hit
+            return
         retriever = StreamingRetriever(config)
         retriever._start_time = time.perf_counter()
         seen: set[str] = set()
@@ -1114,7 +1190,11 @@ class LocusEngine:
                    use_links: bool, intent_val: str, mode: str = "",
                    signals: tuple = ()) -> str:
         import hashlib
-        raw = f"{query}|{limit}|{as_of}|{use_links}|{intent_val}|{mode}|{','.join(signals)}|{self.rerank_depth}|{self.rerank_alpha}"
+        from .retrieval.equivalents import equivalents_stamp
+        raw = (
+            f"{query}|{limit}|{as_of}|{use_links}|{intent_val}|{mode}|{','.join(signals)}"
+            f"|{self.rerank_depth}|{self.rerank_alpha}|eq:{equivalents_stamp(self.corpus)}"
+        )
         return hashlib.sha256(raw.encode()).hexdigest()[:20]
 
     def _invalidate_cache(self) -> None:
@@ -1323,6 +1403,23 @@ class LocusEngine:
                 result["bm25_matched_terms"] = matched
                 where = "this chunk's index text" if chunk.metadata.get("context") else "this chunk"
                 signals.append(f"BM25: terms [{', '.join(matched)}] appear in {where}")
+            if query and self.meaning:
+                self._sync_meaning()
+                dense = dict(self._meaning.search(query, allowed={chunk.doc_path}, limit=1))
+                if chunk.doc_path in dense:
+                    result["meaning_score"] = dense[chunk.doc_path]
+                    signals.append(
+                        f"Meaning: cosine {dense[chunk.doc_path]:.3f} with the local embedding model, "
+                        "not only the query's own words"
+                    )
+            equiv = chunk_equivalents(self.corpus, query, chunk_id)
+            if equiv:
+                result["bm25_equivalent_matches"] = equiv
+                bits = [
+                    f"'{item['query']}' matched equivalent '{item['equivalent']}'"
+                    for item in equiv
+                ]
+                signals.append("BM25: " + "; ".join(bits) + ", not the query's own words")
 
             # KG — which query entities link to this document?
             query_entities = once("entities", lambda: extract_query_entities(query))

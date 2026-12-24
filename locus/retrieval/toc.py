@@ -142,11 +142,12 @@ def constrained_bm25(engine, query: str, limit: int, k: int = TOC_K):
     """
     if limit <= 0:
         return []
+    from .equivalents import search_bm25 as search_equivalents
     terms = engine.corpus.analyze(query)
     chosen = matching_sections(engine.corpus, query, k=k)
     if not chosen:
         return None
-    ranked = engine.corpus.search_bm25(terms, limit=limit, section_ids=chosen)
+    ranked = search_equivalents(engine.corpus, query, limit=limit, section_ids=chosen)
     hits = engine._bm25.materialize(ranked, provenance="toc")
     if not hits:
         return None

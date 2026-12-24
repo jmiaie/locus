@@ -74,7 +74,10 @@ def test_environment_variables_do_not_change_the_examples(tmp_path, monkeypatch)
 
 def test_stated_limit_is_true_for_the_sample_notes(engine):
     assert "vacation allowance" in LIMITS[0]
-    assert demo.ask(engine, "vacation allowance").hits == []
+    assert "annual leave" in LIMITS[0]
+    hits = demo.ask(engine, "vacation allowance").hits
+    assert hits and any("time-off" in h.doc_path for h in hits)
+    assert demo.ask(engine, "sabbatical stipend").hits == []
     assert demo.ask(engine, "annual leave allowance").hits
 
 

@@ -1,0 +1,301 @@
+{
+  "k": 5,
+  "corpora": {
+    "workplace_hr": {
+      "kind": "files",
+      "files": {
+        "paid_leave.md": "Staff earn paid time off at 1.25 days per month. Unused balances roll to March 31. Managers approve requests in the HR portal at least two weeks ahead.",
+        "new_hire_packet.md": "Day one: badge photo, tax forms, and benefits enrollment. Bring a government ID and voided cheque for direct deposit. IT assigns laptop by noon.",
+        "appearance_rules.md": "Business casual means collared shirts and closed-toe shoes. Client-facing teams wear blazers on Thursdays. Hats are not allowed indoors.",
+        "compassion_leave.md": "Up to five paid days when an immediate family member dies. HR needs a death certificate copy within thirty days. Extra unpaid days may be approved."
+      }
+    },
+    "finance_ops": {
+      "kind": "files",
+      "files": {
+        "spend_claims.md": "Submit receipts within sixty days for mileage, meals, and lodging. Finance pays approved claims on the second Friday each month via ACH.",
+        "fiscal_forecast.md": "Q3 revenue assumptions use a conservative pipeline. Capex for servers is capped at forty thousand until board review in September.",
+        "vendor_payments.md": "Net thirty terms unless a contract says otherwise. Late penalties start after day forty-five. Wire details must match the PO vendor name."
+      }
+    },
+    "it_operations": {
+      "kind": "files",
+      "files": {
+        "credential_refresh.md": "Network passwords expire every ninety days. Self-service reset works from the corporate Wi-Fi. Do not reuse the last twelve passwords.",
+        "secure_remote_access.md": "Install the tunnel client from the software centre. Split tunneling is off. MFA prompts appear at login and every eight hours.",
+        "nightly_snapshots.md": "Production databases snapshot at 02:00 UTC. Retention is fourteen days on disk and ninety in cold storage. Restore drills run quarterly."
+      }
+    },
+    "software_team": {
+      "kind": "files",
+      "files": {
+        "ship_gate.md": "Release only after smoke tests pass on staging. Changelog entries required for user-visible fixes. Rollback owner is the on-call engineer.",
+        "contract_stability.md": "Public REST paths stay stable for two major versions. Deprecation warnings ship six months before removal. Breaking changes need architect sign-off."
+      }
+    },
+    "health_clinic": {
+      "kind": "files",
+      "files": {
+        "winter_immunisation.md": "Walk-in influenza vaccines Monday through Friday 9–4. Bring your health card. Children under twelve need a guardian present.",
+        "booking_slots.md": "Same-day appointments open at 7 a.m. online. Cancel at least four hours ahead to avoid a no-show fee. Telehealth links expire after thirty minutes."
+      }
+    },
+    "legal_office": {
+      "kind": "files",
+      "files": {
+        "rental_bond.md": "Landlord–tenant deposits go into a registered scheme within thirty days. Inventory photos are recommended at move-in and move-out.",
+        "data_handling_sheet.md": "We process contact details for contract fulfilment only. Requests to erase personal data land with the privacy inbox within one business day."
+      }
+    },
+    "travel_desk": {
+      "kind": "files",
+      "files": {
+        "checked_luggage.md": "Economy tickets include one twenty-three kilogram bag. Oversize sports gear needs prior approval. Li-ion spare batteries belong in carry-on only.",
+        "entry_documents.md": "Business visitors need a passport valid six months past return. Some nationals require an e-visa before ticketing. Conference letters help at border control."
+      }
+    },
+    "everyday_home": {
+      "kind": "files",
+      "files": {
+        "kerbside_sorting.md": "Blue bin: paper and cardboard. Green bin: food scraps. Grey bin: landfill. Collection is Tuesday; wheel the bins to the kerb by 6 a.m.",
+        "central_heating.md": "Annual boiler service is due each autumn. Bleed radiators if rooms feel cold at the top. The thermostat programme uses Celsius overnight setbacks."
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "hr_hit_appearance_paraphrase",
+      "corpus": "workplace_hr",
+      "query": "What is the expected office attire for staff?",
+      "must_include": ["appearance_rules.md"],
+      "must_exclude": ["paid_leave.md"],
+      "first": "appearance_rules.md"
+    },
+    {
+      "id": "hr_hit_compassion_wording",
+      "corpus": "workplace_hr",
+      "query": "bereavement time off for relatives",
+      "must_include": ["compassion_leave.md"],
+      "first": "compassion_leave.md"
+    },
+    {
+      "id": "hr_trap_single_word_leave",
+      "corpus": "workplace_hr",
+      "query": "leave",
+      "must_include": ["paid_leave.md", "compassion_leave.md"],
+      "must_exclude": ["appearance_rules.md"],
+      "first": "compassion_leave.md"
+    },
+    {
+      "id": "hr_trap_mixed_match_miss",
+      "corpus": "workplace_hr",
+      "query": "dress code pension contributions",
+      "must_exclude": ["appearance_rules.md", "paid_leave.md", "new_hire_packet.md", "compassion_leave.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "finance_hit_reimburse_paraphrase",
+      "corpus": "finance_ops",
+      "query": "getting repaid for trip receipts",
+      "must_include": ["spend_claims.md"],
+      "first": "spend_claims.md"
+    },
+    {
+      "id": "finance_hit_vendor_terms",
+      "corpus": "finance_ops",
+      "query": "when suppliers get paid after invoice",
+      "must_include": ["vendor_payments.md"],
+      "first": "vendor_payments.md"
+    },
+    {
+      "id": "finance_trap_bank_meaning",
+      "corpus": "finance_ops",
+      "query": "river bank erosion policy",
+      "expect_empty": true
+    },
+    {
+      "id": "finance_trap_quarterly_only_partial",
+      "corpus": "finance_ops",
+      "query": "quarterly beach holiday schedule",
+      "must_exclude": ["fiscal_forecast.md", "spend_claims.md", "vendor_payments.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "it_hit_password_paraphrase",
+      "corpus": "it_operations",
+      "query": "how often must login secrets be rotated",
+      "must_include": ["credential_refresh.md"],
+      "first": "credential_refresh.md"
+    },
+    {
+      "id": "it_hit_vpn_wording",
+      "corpus": "it_operations",
+      "query": "working from home secure tunnel setup",
+      "must_include": ["secure_remote_access.md"],
+      "first": "secure_remote_access.md"
+    },
+    {
+      "id": "it_trap_mouse_ambiguity",
+      "corpus": "it_operations",
+      "query": "mouse cheese allergy",
+      "expect_empty": true
+    },
+    {
+      "id": "it_trap_backup_vs_back_up",
+      "corpus": "it_operations",
+      "query": "back up your mood playlist",
+      "must_exclude": ["nightly_snapshots.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "sw_hit_release_paraphrase",
+      "corpus": "software_team",
+      "query": "checklist before pushing to production",
+      "must_include": ["ship_gate.md"],
+      "first": "ship_gate.md"
+    },
+    {
+      "id": "sw_hit_api_paraphrase",
+      "corpus": "software_team",
+      "query": "rules for breaking HTTP surface changes",
+      "must_include": ["contract_stability.md"],
+      "first": "contract_stability.md"
+    },
+    {
+      "id": "sw_trap_java_homonym",
+      "corpus": "software_team",
+      "query": "java island volcano tour",
+      "expect_empty": true
+    },
+    {
+      "id": "health_hit_flu_british_spelling",
+      "corpus": "health_clinic",
+      "query": "where to get influenza jab walk in",
+      "must_include": ["winter_immunisation.md"],
+      "first": "winter_immunisation.md"
+    },
+    {
+      "id": "health_hit_telehealth",
+      "corpus": "health_clinic",
+      "query": "video visit link timeout length",
+      "must_include": ["booking_slots.md"],
+      "first": "booking_slots.md"
+    },
+    {
+      "id": "health_trap_shot_meaning",
+      "corpus": "health_clinic",
+      "query": "basketball shot coaching drills",
+      "must_exclude": ["winter_immunisation.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "legal_hit_deposit_hyphen",
+      "corpus": "legal_office",
+      "query": "tenant money held at start of lease",
+      "must_include": ["rental_bond.md"],
+      "first": "rental_bond.md"
+    },
+    {
+      "id": "legal_hit_gdpr_style",
+      "corpus": "legal_office",
+      "query": "request deletion of personal information",
+      "must_include": ["data_handling_sheet.md"],
+      "first": "data_handling_sheet.md"
+    },
+    {
+      "id": "legal_trap_bar_meaning",
+      "corpus": "legal_office",
+      "query": "chocolate bar happy hour",
+      "expect_empty": true
+    },
+    {
+      "id": "travel_hit_baggage_paraphrase",
+      "corpus": "travel_desk",
+      "query": "weight limit for checked suitcase economy",
+      "must_include": ["checked_luggage.md"],
+      "first": "checked_luggage.md"
+    },
+    {
+      "id": "travel_hit_visa_wording",
+      "corpus": "travel_desk",
+      "query": "electronic permission before buying plane ticket",
+      "must_include": ["entry_documents.md"],
+      "first": "entry_documents.md"
+    },
+    {
+      "id": "travel_trap_port_homonym",
+      "corpus": "travel_desk",
+      "query": "dessert wine port tasting",
+      "must_exclude": ["entry_documents.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "travel_trap_abbrev_po",
+      "corpus": "travel_desk",
+      "query": "PO poetry anthology submission",
+      "must_exclude": ["checked_luggage.md", "entry_documents.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "home_hit_recycling_us_spelling",
+      "corpus": "everyday_home",
+      "query": "which color cart is for paper",
+      "must_include": ["kerbside_sorting.md"],
+      "first": "kerbside_sorting.md"
+    },
+    {
+      "id": "home_hit_boiler_british",
+      "corpus": "everyday_home",
+      "query": "annual gas boiler maintenance schedule",
+      "must_include": ["central_heating.md"],
+      "first": "central_heating.md"
+    },
+    {
+      "id": "home_trap_bin_nonsense",
+      "corpus": "everyday_home",
+      "query": "flarn octarine dustmites",
+      "expect_empty": true
+    },
+    {
+      "id": "home_trap_mixed_warm_cold",
+      "corpus": "everyday_home",
+      "query": "radiator glacier expedition permit",
+      "must_exclude": ["central_heating.md", "kerbside_sorting.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "hr_hit_onboarding_wording",
+      "corpus": "workplace_hr",
+      "query": "first day paperwork and laptop pickup",
+      "must_include": ["new_hire_packet.md"],
+      "must_exclude": ["compassion_leave.md"],
+      "first": "new_hire_packet.md"
+    },
+    {
+      "id": "finance_trap_nonsense_ledger",
+      "corpus": "finance_ops",
+      "query": "zorkmid hypercube accrual unicorn",
+      "expect_empty": true
+    },
+    {
+      "id": "hr_trap_stock_options",
+      "corpus": "workplace_hr",
+      "query": "equity vesting cliff schedule",
+      "expect_empty": true
+    },
+    {
+      "id": "it_trap_abbrev_ldap",
+      "corpus": "it_operations",
+      "query": "LDAP birthday party decorations",
+      "must_exclude": ["credential_refresh.md", "secure_remote_access.md", "nightly_snapshots.md"],
+      "expect_empty": true
+    },
+    {
+      "id": "sw_trap_shared_word_release",
+      "corpus": "software_team",
+      "query": "press release media kit photos",
+      "must_exclude": ["ship_gate.md"],
+      "expect_empty": true
+    }
+  ]
+}

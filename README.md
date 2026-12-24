@@ -239,13 +239,13 @@ The full tables (LongMemEval-S by question type, BEIR SciFact and NFCorpus, scal
   <img alt="Locus architecture: agent → interfaces (MCP, CLI, Python, HTTP) → BM25 stage 1 → optional re-rank → results with provenance; SQLite memory layer with temporal KG." src="https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/architecture-light.svg" width="100%">
 </picture>
 
-Locus has three layers: memory, retrieval and interface. Memory is SQLite: an FTS5 BM25 index, a temporal knowledge graph and an entity alias table. Retrieval runs in two stages. Stage 1 is always BM25. Stage 2 is an optional re-rank of the BM25 candidates with five graph and metadata signals (knowledge graph, link walk, structural, recency and link popularity), fused with weighted Reciprocal Rank Fusion. BM25 alone is the default because the hybrid re-rank did not beat it on the public BEIR test sets. The interfaces are the CLI, MCP over stdio, HTTP JSON-RPC and the Python API.
+Locus has three layers: memory, retrieval and interface. Memory is SQLite: an FTS5 BM25 index, a temporal knowledge graph and an entity alias table. Retrieval runs in two stages. Stage 1 is always BM25. If a query word is absent from the corpus, a built-in equivalent list may still match a near-equivalent the notes use, and a store can add or disable pairs in `equivalents.txt`; `explain` says when that happened. Stage 2 is an optional re-rank of the BM25 candidates with five graph and metadata signals (knowledge graph, link walk, structural, recency and link popularity), fused with weighted Reciprocal Rank Fusion. BM25 alone is the default because the hybrid re-rank did not beat it on the public BEIR test sets. The interfaces are the CLI, MCP over stdio, HTTP JSON-RPC and the Python API.
 
 Layer diagram, the retrieval pipeline, analyzers and re-rank weights: [docs/architecture.md](https://github.com/jmiaie/locus/blob/main/docs/architecture.md).
 
 ## Features
 
-- **Explanations.** `engine.explain(chunk_id, query=...)` returns the matched terms, linked entities and a plain-English narrative for any result.
+- **Explanations.** `engine.explain(chunk_id, query=...)` returns the matched terms, any equivalent-word matches, linked entities and a plain-English narrative for any result.
 - **Temporal knowledge graph.** Triples are extracted from prose during indexing. Query facts as of a date, traverse, pattern-match and find contradictions.
 - **Metadata filters.** Restrict results by path, frontmatter type, tags, date range or any frontmatter field. Filters never change scores.
 - **Incremental, deterministic indexing.** Unchanged files are skipped, changed files are replaced in place, and symlinks are not followed by default. Markdown, text, reStructuredText, AsciiDoc, HTML and common code and config files are indexed by default.

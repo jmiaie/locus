@@ -414,6 +414,8 @@ def _call_tool(
             extra = {}
             if "toc" in arguments:
                 extra["toc"] = bool(arguments["toc"])
+            if "meaning" in arguments:
+                extra["meaning"] = bool(arguments["meaning"])
             chunks = engine.retrieve(
                 query=arguments["query"],
                 limit=min(int(arguments.get("limit", 5)), 20),

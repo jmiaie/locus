@@ -1,0 +1,113 @@
+{
+  "written": "2026-12-24, before any retrieval change",
+  "k": 5,
+  "notes": "Hit = every must_include path is in the top-k. Miss = a must_include path is absent. False match = a must_exclude path is present, a forbidden first hit, or any hit when expect_empty is true. Preserve cases compare path ranking with the baseline recorded on main.",
+  "corpora": {
+    "demo": {
+      "kind": "demo"
+    },
+    "demo_traps": {
+      "kind": "demo_plus",
+      "extra": {
+        "finance/annual-revenue.md": "# Finance\n\nThe annual revenue report is due in March.\n",
+        "hr/kitchen-incident.md": "# HR note\n\nHR opened an incident after a staff complaint about the office kitchen. This is not a production event.\n",
+        "ops/api-quota.md": "# API quota\n\nThe public API quota is 1000 requests per hour.\n",
+        "marketing/spring-launch.md": "# Campaign\n\nThe marketing team will launch the spring campaign in April.\n",
+        "office/leave-building.md": "# Building\n\nPlease leave the office by 19:00. The annual fire drill is in May.\n",
+        "office/holiday-party.md": "# Social\n\nThe holiday party is on 12 December. Attendance is optional.\n",
+        "legal/cap-table.md": "# Legal\n\nThe cap table is stored with the lawyers.\n",
+        "office/staff-meeting.md": "# Staff\n\nStaff meeting is every Monday. Bring your laptop.\n"
+      }
+    },
+    "outside": {
+      "kind": "files",
+      "files": {
+        "handbook/time-away.md": "# Time away\n\nFull-time employees receive 22 days of paid annual leave each year.\n",
+        "handbook/laptops.md": "# Equipment\n\nEach starter is given a laptop on day one. Return it when you leave the company.\n",
+        "finance/q1-report.md": "# Q1\n\nThe annual revenue report is due in March. Send questions to finance.\n",
+        "hr/conduct-incident.md": "# Conduct\n\nAn incident report is required after any workplace conduct complaint.\n",
+        "runbooks/db-restore.md": "# Restore\n\nTo restore the orders database, pick last night's backup and run the restore job.\n",
+        "runbooks/ship.md": "# Ship\n\nShip the service after a green CI run. Do not ship on Friday afternoon.\n",
+        "legal/cap-table.md": "# Cap table\n\nThe cap table lists every shareholder and option grant.\n",
+        "office/wfh.md": "# Remote days\n\nStaff may work from home two days a week. Book those days in the calendar.\n"
+      }
+    },
+    "review": {
+      "kind": "files",
+      "files": {
+        "finance.md": "The annual revenue report is due in March.\n",
+        "hr.md": "HR opened an incident after a staff complaint about the office kitchen.\n",
+        "db.md": "Restore the database from last night's backup after data loss.\n",
+        "leave.md": "Everyone gets 25 days of paid annual leave per year.\n",
+        "other.md": "The office plants are watered on Tuesday.\n",
+        "other2.md": "Visitor badges are kept at reception.\n"
+      }
+    }
+  },
+  "cases": [
+    {"id": "dev-hit-vacation-allowance", "split": "dev", "corpus": "demo", "query": "vacation allowance", "must_include": ["handbook/time-off-2026.md", "handbook/time-off-2025.md"]},
+    {"id": "dev-hit-pto-days-staff", "split": "dev", "corpus": "demo", "query": "how many PTO days do staff get", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "dev-hit-pto", "split": "dev", "corpus": "demo", "query": "PTO", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "dev-hit-vacation", "split": "dev", "corpus": "demo", "query": "vacation", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "dev-hit-paid-time-off", "split": "dev", "corpus": "demo", "query": "paid time off", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "dev-hit-recover-db", "split": "dev", "corpus": "demo", "query": "recover the bookings database", "must_include": ["runbooks/restore-database.md"]},
+    {"id": "dev-hit-bring-db-back", "split": "dev", "corpus": "demo", "query": "bring the bookings database back", "must_include": ["runbooks/restore-database.md"]},
+    {"id": "dev-trap-vacation-not-finance", "split": "dev", "corpus": "demo_traps", "query": "vacation", "must_include": ["handbook/time-off-2026.md"], "must_exclude": ["finance/annual-revenue.md", "office/leave-building.md"]},
+    {"id": "dev-trap-vacation-allowance-not-finance", "split": "dev", "corpus": "demo_traps", "query": "vacation allowance", "must_include": ["handbook/time-off-2026.md"], "must_exclude": ["finance/annual-revenue.md"]},
+    {"id": "dev-trap-database-outage-demo", "split": "dev", "corpus": "demo_traps", "query": "database outage", "must_include": ["runbooks/restore-database.md"], "must_exclude": ["hr/kitchen-incident.md"], "preserve": true},
+    {"id": "dev-trap-review-vacation", "split": "dev", "corpus": "review", "query": "vacation", "must_include": ["leave.md"], "must_exclude": ["finance.md"]},
+    {"id": "dev-trap-review-database-outage", "split": "dev", "corpus": "review", "query": "database outage", "must_include": ["db.md"], "must_exclude": ["hr.md"], "first": "db.md"},
+    {"id": "dev-trap-outage-not-hr", "split": "dev", "corpus": "demo_traps", "query": "outage", "must_exclude": ["hr/kitchen-incident.md"]},
+    {"id": "dev-trap-incident-not-restore", "split": "dev", "corpus": "demo_traps", "query": "incident", "must_include": ["hr/kitchen-incident.md"], "must_exclude": ["runbooks/restore-database.md"]},
+    {"id": "dev-trap-sabbatical-stipend", "split": "dev", "corpus": "demo", "query": "sabbatical stipend", "expect_empty": true},
+    {"id": "dev-trap-xyzzy", "split": "dev", "corpus": "demo", "query": "xyzzy plugh", "expect_empty": true},
+    {"id": "dev-trap-quota-not-limit", "split": "dev", "corpus": "demo", "query": "quota", "expect_empty": true},
+    {"id": "dev-trap-launch-not-deploy", "split": "dev", "corpus": "demo", "query": "launch", "expect_empty": true},
+    {"id": "dev-trap-allowance-alone", "split": "dev", "corpus": "demo", "query": "allowance", "expect_empty": true},
+    {"id": "dev-trap-annual-still-lexical", "split": "dev", "corpus": "demo_traps", "query": "annual", "must_include": ["finance/annual-revenue.md", "handbook/time-off-2026.md"]},
+    {"id": "dev-trap-cap-table-word", "split": "dev", "corpus": "demo_traps", "query": "cap table", "must_include": ["legal/cap-table.md"], "first": "legal/cap-table.md"},
+    {"id": "dev-trap-leave-building", "split": "dev", "corpus": "demo_traps", "query": "leave the office", "must_include": ["office/leave-building.md"]},
+    {"id": "dev-trap-holiday-party", "split": "dev", "corpus": "demo_traps", "query": "holiday party", "must_include": ["office/holiday-party.md"]},
+    {"id": "dev-trap-staff-meeting", "split": "dev", "corpus": "demo_traps", "query": "staff meeting", "must_include": ["office/staff-meeting.md"], "must_exclude": ["handbook/time-off-2026.md"]},
+    {"id": "dev-trap-pto-invoice", "split": "dev", "corpus": "demo_traps", "query": "PTO invoice", "must_include": ["handbook/time-off-2026.md"], "must_exclude": ["finance/annual-revenue.md"]},
+    {"id": "dev-trap-vacation-revenue", "split": "dev", "corpus": "demo_traps", "query": "vacation revenue", "must_include": ["finance/annual-revenue.md"], "must_exclude": []},
+    {"id": "dev-preserve-annual-leave", "split": "dev", "corpus": "demo", "query": "annual leave", "preserve": true, "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "dev-preserve-database", "split": "dev", "corpus": "demo", "query": "database", "preserve": true},
+    {"id": "dev-preserve-checkout-outage", "split": "dev", "corpus": "demo", "query": "checkout outage", "preserve": true, "must_include": ["incidents/2026-02-14-checkout-outage.md"]},
+    {"id": "dev-preserve-carry-over", "split": "dev", "corpus": "demo", "query": "carry over unused days", "preserve": true, "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "dev-preserve-escalation", "split": "dev", "corpus": "demo", "query": "who is the final escalation?", "preserve": true, "must_include": ["handbook/on-call.md"]},
+    {"id": "dev-preserve-payment-secret", "split": "dev", "corpus": "demo", "query": "payment provider secret", "preserve": true, "must_include": ["runbooks/rotate-api-keys.md"]},
+    {"id": "dev-outside-vacation", "split": "dev", "corpus": "outside", "query": "vacation", "must_include": ["handbook/time-away.md"], "must_exclude": ["finance/q1-report.md"]},
+    {"id": "dev-outside-database-outage", "split": "dev", "corpus": "outside", "query": "database outage", "must_include": ["runbooks/db-restore.md"], "must_exclude": ["hr/conduct-incident.md"]},
+    {"id": "dev-outside-unknown", "split": "dev", "corpus": "outside", "query": "sabbatical stipend", "expect_empty": true},
+
+    {"id": "held-hit-days-off", "split": "heldout", "corpus": "demo", "query": "days off entitlement", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "held-hit-yearly-vacation", "split": "heldout", "corpus": "demo", "query": "yearly vacation", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "held-hit-time-away", "split": "heldout", "corpus": "demo", "query": "paid time away from work", "must_include": ["handbook/time-off-2026.md"]},
+    {"id": "held-hit-recover-lost-data", "split": "heldout", "corpus": "demo", "query": "recover lost booking data", "must_include": ["runbooks/restore-database.md"]},
+    {"id": "held-hit-undo-release", "split": "heldout", "corpus": "demo", "query": "undo the last release", "must_include": ["runbooks/rollback.md"]},
+    {"id": "held-outside-pto", "split": "heldout", "corpus": "outside", "query": "how many PTO days do employees get", "must_include": ["handbook/time-away.md"], "must_exclude": ["finance/q1-report.md"]},
+    {"id": "held-outside-notebook", "split": "heldout", "corpus": "outside", "query": "notebook computer", "must_include": ["handbook/laptops.md"]},
+    {"id": "held-outside-wfh", "split": "heldout", "corpus": "outside", "query": "remote work policy", "must_include": ["office/wfh.md"]},
+    {"id": "held-trap-annual-revenue", "split": "heldout", "corpus": "demo_traps", "query": "annual revenue", "must_include": ["finance/annual-revenue.md"], "first": "finance/annual-revenue.md"},
+    {"id": "held-trap-vacation-on-traps", "split": "heldout", "corpus": "demo_traps", "query": "vacation days", "must_include": ["handbook/time-off-2026.md"], "must_exclude": ["finance/annual-revenue.md", "office/leave-building.md"]},
+    {"id": "held-trap-downtime-not-hr", "split": "heldout", "corpus": "demo_traps", "query": "database downtime", "must_include": ["runbooks/restore-database.md"], "must_exclude": ["hr/kitchen-incident.md"]},
+    {"id": "held-trap-sabbatical", "split": "heldout", "corpus": "demo", "query": "sabbatical", "expect_empty": true},
+    {"id": "held-trap-plugh", "split": "heldout", "corpus": "demo", "query": "plugh", "expect_empty": true},
+    {"id": "held-trap-stipend", "split": "heldout", "corpus": "demo", "query": "stipend", "expect_empty": true},
+    {"id": "held-trap-cap-alone", "split": "heldout", "corpus": "demo_traps", "query": "cap", "must_include": ["handbook/pricing-faq.md"]},
+    {"id": "held-trap-limit-not-quota", "split": "heldout", "corpus": "demo_traps", "query": "limit", "must_exclude": ["ops/api-quota.md"]},
+    {"id": "held-trap-start-not-launch", "split": "heldout", "corpus": "demo_traps", "query": "start", "must_exclude": ["marketing/spring-launch.md"]},
+    {"id": "held-trap-conduct-incident", "split": "heldout", "corpus": "outside", "query": "database outage", "must_include": ["runbooks/db-restore.md"], "must_exclude": ["hr/conduct-incident.md"], "first": "runbooks/db-restore.md"},
+    {"id": "held-trap-annual-leave-not-finance-first", "split": "heldout", "corpus": "outside", "query": "annual leave", "must_include": ["handbook/time-away.md"], "first": "handbook/time-away.md", "must_exclude": []},
+    {"id": "held-trap-leave-company", "split": "heldout", "corpus": "outside", "query": "leave the company", "must_include": ["handbook/laptops.md"]},
+    {"id": "held-trap-review-vacation-allowance", "split": "heldout", "corpus": "review", "query": "vacation allowance", "must_include": ["leave.md"], "must_exclude": ["finance.md"]},
+    {"id": "held-trap-review-pto", "split": "heldout", "corpus": "review", "query": "PTO", "must_include": ["leave.md"], "must_exclude": ["finance.md", "hr.md"]},
+    {"id": "held-trap-xyzzy-outside", "split": "heldout", "corpus": "outside", "query": "xyzzy plugh", "expect_empty": true},
+    {"id": "held-preserve-rollback", "split": "heldout", "corpus": "demo", "query": "rollback", "preserve": true, "must_include": ["runbooks/rollback.md"]},
+    {"id": "held-preserve-deploy", "split": "heldout", "corpus": "demo", "query": "deploy to production", "preserve": true, "must_include": ["runbooks/deploy.md"]},
+    {"id": "held-preserve-onboarding-laptop", "split": "heldout", "corpus": "demo", "query": "laptop password manager", "preserve": true, "must_include": ["handbook/onboarding.md"]},
+    {"id": "held-mixed-pto-database", "split": "heldout", "corpus": "demo", "query": "PTO database", "must_include": ["handbook/time-off-2026.md", "runbooks/restore-database.md"]},
+    {"id": "held-mixed-vacation-deploy", "split": "heldout", "corpus": "demo", "query": "vacation deploy", "must_include": ["runbooks/deploy.md"]}
+  ]
+}

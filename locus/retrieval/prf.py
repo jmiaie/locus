@@ -92,7 +92,8 @@ def expansion_model(corpus: Corpus, query: str, cfg: RM3Config) -> dict[str, flo
     if not q:
         return {}
     qm = {t: c / len(q) for t, c in Counter(q).items()}
-    fb = corpus.search_bm25(q, limit=cfg.fb_docs)
+    from .equivalents import search_bm25 as search_equivalents
+    fb = search_equivalents(corpus, query, limit=cfg.fb_docs)
     if not fb:
         return qm
     total = sum(max(s, 0.0) for _, s in fb) or 1.0
@@ -124,7 +125,8 @@ def rm3_search(corpus: Corpus, query: str, limit: int, cfg: RM3Config | dict | N
         return []
     q = corpus.analyze(query)
     depth = max(cfg.depth, limit)
-    cands = [cid for cid, _ in corpus.search_bm25(q, limit=depth)]
+    from .equivalents import search_bm25 as search_equivalents
+    cands = [cid for cid, _ in search_equivalents(corpus, query, limit=depth)]
     terms = sorted(model, key=lambda t: (-model[t], t))
     cands += [cid for cid, _ in corpus.search_bm25(terms, limit=depth)]
     cands = list(dict.fromkeys(cands))

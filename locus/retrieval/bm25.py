@@ -16,6 +16,7 @@ import logging
 from dataclasses import dataclass, field
 
 from ..memory.corpus import BM25_B, BM25_K1, Corpus, tokenize  # noqa: F401  (re-export)
+from .equivalents import search_bm25 as search_bm25_equivalents
 
 logger = logging.getLogger(__name__)
 
@@ -62,10 +63,9 @@ class BM25Retriever:
         if limit <= 0:
             return []
         if expansion is None:
-            terms = self.corpus.analyze(query)
-            if not terms:
+            ranked = search_bm25_equivalents(self.corpus, query, limit=limit, section_ids=section_ids)
+            if not ranked:
                 return []
-            ranked = self.corpus.search_bm25(terms, limit=limit, section_ids=section_ids)
             provenance = "toc" if section_ids is not None else "bm25"
         elif expansion == "rm3":
             from .prf import rm3_search

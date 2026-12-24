@@ -187,7 +187,10 @@ TOOLS: dict[str, dict] = {
         "input_schema": {
             "type": "object",
             "properties": {
-                "query": _string("Search text. Empty or unknown words return no chunks."),
+                "query": _string(
+                    "Search text. Empty words return no chunks. A word the corpus does not use "
+                    "may still match a short list of close equivalents; explain says when that happened."
+                ),
                 "limit": _integer(
                     "Maximum hits. Default 5. Values above 20 are capped at 20. "
                     "With parent, this counts sections or documents, not chunks.",
@@ -236,6 +239,10 @@ TOOLS: dict[str, dict] = {
                     "Run BM25 inside heading-tree sections, and fall back to flat BM25 "
                     "when the tree does not discriminate. Requires a store indexed with "
                     "toc true. Off when omitted."
+                ),
+                "meaning": _boolean(
+                    "Opt-in. Let a local embedding model add notes BM25 missed. "
+                    "Off when omitted. Needs the optional dense-lite extra."
                 ),
                 "store_path": _store(),
             },
