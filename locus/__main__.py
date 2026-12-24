@@ -101,6 +101,9 @@ def main() -> None:
                             "OPENAI_API_KEY[/OPENAI_BASE_URL]; makes network calls)")
     p_ret.add_argument("--toc", action="store_true",
                        help="Opt-in: BM25 inside heading-tree sections, else flat BM25")
+    p_ret.add_argument("--meaning", action="store_true",
+                       help='Opt-in: let a local embedding model add notes BM25 missed '
+                            '(needs pip install "locus-rag[dense-lite]")')
     p_ret.add_argument("--read", action="store_true",
                        help="Opt-in: retrieve-then-read loop (heuristic; bounded)")
     p_ret.add_argument("--read-steps", type=int, default=3,
@@ -507,6 +510,7 @@ def main() -> None:
                 filters=_cli_filters(args),
                 expansion=args.expand,
                 parent=args.parent,
+                meaning=True if args.meaning else None,
                 **toc_kw,
             )
         if read_steps is not None and not args.raw:

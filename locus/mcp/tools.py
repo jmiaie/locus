@@ -240,6 +240,10 @@ TOOLS: dict[str, dict] = {
                     "when the tree does not discriminate. Requires a store indexed with "
                     "toc true. Off when omitted."
                 ),
+                "meaning": _boolean(
+                    "Opt-in. Let a local embedding model add notes BM25 missed. "
+                    "Off when omitted. Needs the optional dense-lite extra."
+                ),
                 "store_path": _store(),
             },
             "required": ["query"],
