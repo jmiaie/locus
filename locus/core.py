@@ -167,14 +167,18 @@ def _default_mode() -> str:
 def _display_frontmatter(fm: dict) -> dict:
     """Frontmatter as a reader expects it: an inline list ``[a, b]`` as a list.
 
-    The chunker's frontmatter reader keeps every value as text, so ``explain``
-    showed ``tags: "[smoke-test, runbook]"`` while tag filters already read it
-    as two tags (2026-12-11 smoke test).  Display only; the stored value and
-    filtering are unchanged.
+    Block lists and flow lists are stored as lists by the frontmatter reader.
+    Older stores may still hold an inline list as the string ``"[a, b]"``;
+    ``explain`` shows that as a list too. Display only.
     """
+    from .retrieval.filters import display_tags
+
     out: dict = {}
     for key, value in (fm or {}).items():
-        if isinstance(value, str) and value.startswith("[") and value.endswith("]"):
+        if str(key).lower() == "tags":
+            tags = display_tags(value)
+            out[key] = tags if tags else value
+        elif isinstance(value, str) and value.startswith("[") and value.endswith("]"):
             items = [v.strip().strip("'\"") for v in value[1:-1].split(",")]
             out[key] = [v for v in items if v]
         else:
@@ -189,16 +193,15 @@ def result_metadata(fm: dict) -> dict:
     order, split the way tag filters split it (``a, b``, ``[a, b]``, ``#a #b``),
     with quotes and ``#`` removed and case kept.
     """
-    import re as _re
+    from .retrieval.filters import display_tags, frontmatter_get
+
     out: dict = {}
-    date = (fm or {}).get("date")
+    date = frontmatter_get(fm, "date")
     if date not in (None, ""):
         out["date"] = str(date).strip().strip("'\"")
-    raw = (fm or {}).get("tags")
+    raw = frontmatter_get(fm, "tags")
     if raw not in (None, "", []):
-        items = raw if isinstance(raw, (list, tuple)) else _re.split(r"[,\s]+", str(raw).strip().strip("[]"))
-        tags = [str(t).strip().strip("'\"#") for t in items]
-        tags = list(dict.fromkeys(t for t in tags if t))
+        tags = display_tags(raw)
         if tags:
             out["tags"] = tags
     return out
@@ -735,7 +738,8 @@ class LocusEngine:
     def _doc_dates(self, chunks: list[ScoredChunk]) -> dict:
         """``{doc_path: date | None}`` from each document's frontmatter ``date``."""
         fms = self.corpus.doc_frontmatter(list(dict.fromkeys(c.doc_path for c in chunks)))
-        return {p: parse_doc_date(fm.get("date")) for p, fm in fms.items()}
+        from .retrieval.filters import frontmatter_get
+        return {p: parse_doc_date(frontmatter_get(fm, "date")) for p, fm in fms.items()}
 
     def filter_matches(self, doc_paths: list[str], filters: "MetadataFilter | dict | None") -> dict[str, bool]:
         """``{doc_path: passes}`` for *filters* (see :mod:`locus.retrieval.filters`)."""

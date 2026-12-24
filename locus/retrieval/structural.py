@@ -14,7 +14,7 @@ import re
 import logging
 from ..memory.corpus import Corpus
 from .bm25 import ScoredChunk
-from .filters import parse_tags
+from .filters import frontmatter_get, parse_tags
 
 logger = logging.getLogger(__name__)
 
@@ -126,14 +126,14 @@ class StructuralRetriever:
             fm = chunks[0].metadata.get("frontmatter", {})
             score = 0.0
 
-            if date_range and _date_in_range(fm.get("date", ""), *date_range):
+            if date_range and _date_in_range(str(frontmatter_get(fm, "date", "") or ""), *date_range):
                 score += 1.0
 
             if query_tags:
-                score += _tag_overlap(fm.get("tags", ""), query_tags)
+                score += _tag_overlap(frontmatter_get(fm, "tags", ""), query_tags)
 
             if query_type:
-                doc_type = _as_text(fm.get("type", fm.get("category", ""))).lower()
+                doc_type = _as_text(frontmatter_get(fm, "type", frontmatter_get(fm, "category", ""))).lower()
                 if query_type in doc_type or doc_type in query_type:
                     score += 1.0
 
@@ -166,12 +166,12 @@ def score_frontmatter(query: str, frontmatter: dict) -> float:
         return 0.0
     fm = frontmatter or {}
     score = 0.0
-    if date_range and _date_in_range(str(fm.get("date", "")), *date_range):
+    if date_range and _date_in_range(str(frontmatter_get(fm, "date", "") or ""), *date_range):
         score += 1.0
     if query_tags:
-        score += _tag_overlap(fm.get("tags", ""), query_tags)
+        score += _tag_overlap(frontmatter_get(fm, "tags", ""), query_tags)
     if query_type:
-        doc_type = _as_text(fm.get("type", fm.get("category", ""))).lower()
+        doc_type = _as_text(frontmatter_get(fm, "type", frontmatter_get(fm, "category", ""))).lower()
         if doc_type and (query_type in doc_type or doc_type in query_type):
             score += 1.0
     return score

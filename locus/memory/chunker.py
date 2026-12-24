@@ -34,7 +34,333 @@ class Chunk:
     metadata: dict = field(default_factory=dict)
 
 
+def _unquote_scalar(value: str) -> str:
+    """Strip one pair of matching quotes around a YAML scalar."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1]
+    return v
+
+
+def _is_hash_tag(text: str, i: int) -> bool:
+    """True when the ``#`` at *i* starts a hash-style tag (``#ops``) inside a list.
+
+    ``# note`` (``#`` followed by a space or the end) is a comment instead.
+    """
+    return i + 1 < len(text) and not text[i + 1].isspace()
+
+
+def _quote_closes(text: str, start: int) -> bool:
+    """True when the quote at *start* is closed later in *text*."""
+    q = text[start]
+    i = start + 1
+    while i < len(text):
+        if q == chr(34) and text[i] == chr(92):
+            i += 2
+            continue
+        if text[i] == q:
+            return True
+        i += 1
+    return False
+
+
+def _strip_comment(value: str, flow_depth: int = 0) -> tuple[str, int]:
+    """Drop a YAML comment from a list value or list item, outside quotes.
+
+    Returns ``(text, flow_depth)``; pass the returned depth back in for the
+    next line of a multi-line inline list.
+
+    A comment starts at a ``#`` that is preceded by whitespace, is the first
+    character of the line (``# a comment line`` on its own line inside a
+    multi-line list), or follows the ``]`` that closes an inline list
+    (``[foo, bar]#note``; YAML reads that ``#note`` as a comment).  A ``#``
+    inside quotes, or with no whitespace before it elsewhere (C#, ``#ops``),
+    is part of the value.  A quote opens a quoted scalar only at the start of
+    a value or item, so the apostrophe in ``don't`` is ordinary text.
+
+    Inside an inline list ``[...]``, a ``#`` that starts an item and is
+    followed by a non-space character is a hash-style tag, not a comment:
+    ``[#foo, #bar]`` keeps both items (older versions matched both, although
+    YAML reads ``#bar]`` as a comment).  ``# note`` (``#`` followed by a
+    space) is still a comment.
+    """
+    quote = ""
+    item_start = True
+    closed_flow = False
+    for i, ch in enumerate(value):
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in '"\'' and item_start:
+            # Only a quote that closes properly opens a quoted scalar; '90s is text.
+            if _quote_closes(value, i):
+                quote = ch
+            item_start = False
+            closed_flow = False
+            continue
+        if ch == "#":
+            starts_comment = i == 0 or value[i - 1] in " 	" or closed_flow
+            # A '#' at the very start of a block-list item (- #ops) is a tag too.
+            hash_tag = (flow_depth > 0 or i == 0) and item_start and _is_hash_tag(value, i)
+            if starts_comment and not hash_tag:
+                return value[:i].rstrip(), flow_depth
+        if ch.isspace():
+            continue
+        if ch == "[":
+            flow_depth += 1
+            item_start = True
+            closed_flow = False
+        elif ch == "]":
+            flow_depth = max(flow_depth - 1, 0)
+            item_start = False
+            closed_flow = True
+        elif ch == ",":
+            item_start = True
+            closed_flow = False
+        else:
+            item_start = False
+            closed_flow = False
+    return value, flow_depth
+
+
+def _is_key_line(line: str) -> bool:
+    """True when *line* starts a new ``key:`` frontmatter entry."""
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("#", "-", "[", "]")) or ":" not in stripped:
+        return False
+    key = stripped.partition(":")[0].strip()
+    return bool(key) and not key.startswith(("'", '"'))
+
+
+def _flow_closes_before_next_key(lines: list[str], start: int) -> bool:
+    """True when a multi-line inline list that has reached a ``key:`` line at
+    *start* still closes: a later line ends with ``]`` before any other key."""
+    for line in lines[start + 1:]:
+        if _is_key_line(line):
+            return False
+        if _strip_comment(line.strip(), 1)[0].endswith("]"):
+            return True
+    return False
+
+
+def _quoted_item(value: str) -> bool:
+    """True when *value* is one quoted scalar, "bar baz" or 'bar baz'."""
+    v = value.strip()
+    if len(v) < 2 or v[0] not in ("'", '"'):
+        return False
+    return _flow_quote_end(v, 0) == len(v)
+
+
+def _flow_quote_end(text: str, start: int) -> int | None:
+    """Index just past the closing quote of the quoted scalar that starts at
+    *start*, or None when it is not closed or is followed by other text."""
+    q = text[start]
+    i = start + 1
+    while i < len(text):
+        ch = text[i]
+        if q == '"' and ch == "\\":
+            i += 2
+            continue
+        if ch == q:
+            if q == "'" and text[i + 1:i + 2] == "'":
+                i += 2  # '' inside single quotes is one quote
+                continue
+            rest = text[i + 1:].lstrip()
+            return i + 1 if not rest or rest[0] == "," else None
+        i += 1
+    return None
+
+
+def _scan_flow_items(inner: str) -> list[tuple[str, bool]]:
+    """Split a YAML flow-list body on commas, honouring quotes.
+
+    Returns ``(item, quoted)`` pairs.  A quote opens a quoted item only at the
+    start of an item, so the apostrophe in ``don't`` is part of the item.
+    Quotes are kept on quoted items; the caller decides whether to keep them.
+    """
+    items: list[tuple[str, bool]] = []
+    buf: list[str] = []
+    quoted = False
+    item_start = True
+    depth = 0
+    i = 0
+    n = len(inner)
+    while i < n:
+        ch = inner[i]
+        if item_start and ch.isspace():
+            i += 1
+            continue
+        if item_start and ch in '"\'':
+            end = _flow_quote_end(inner, i)
+            if end is not None:
+                buf.append(inner[i:end])
+                quoted = True
+                item_start = False
+                i = end
+                continue
+        item_start = False
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth = max(depth - 1, 0)
+        if ch == "," and depth == 0:
+            item = "".join(buf).strip()
+            if item:
+                items.append((item, quoted))
+            buf = []
+            quoted = False
+            item_start = True
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    item = "".join(buf).strip()
+    if item:
+        items.append((item, quoted))
+    return items
+
+
+def _split_flow_items(inner: str) -> list[str]:
+    """Split a YAML flow-list body on commas, honouring quotes.
+
+    A quoted item is stored as written, with its quotes, so a quoted item
+    such as ``"#foo bar"`` or ``"[draft]"`` stays one tag when the stored
+    list is read.  Items are not otherwise unquoted here.
+    """
+    out: list[str] = []
+    for item, quoted in _scan_flow_items(inner):
+        if not quoted:
+            item = _unquote_scalar(item)
+        if item:
+            out.append(item)
+    return out
+
+
+def _flow_quote_end_in_list(text: str, start: int) -> int | None:
+    """Index just past the closing quote of the quoted item that starts at
+    *start* inside an inline list, or None when the quote does not close
+    properly (it is then ordinary text, as in '90s)."""
+    q = text[start]
+    i = start + 1
+    while i < len(text):
+        ch = text[i]
+        if q == '"' and ch == chr(92):
+            i += 2
+            continue
+        if ch == q:
+            if q == "'" and text[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            rest = text[i + 1:].lstrip()
+            return i + 1 if not rest or rest[0] in ",]" else None
+        i += 1
+    return None
+
+
+def _flow_close_index(value: str) -> int | None:
+    """Index of the ']' that closes the '[' at the start of *value*, or None."""
+    depth = 0
+    item_start = True
+    skip_to = 0
+    for i, ch in enumerate(value):
+        if i < skip_to:
+            continue
+        if ch in '"\'' and item_start:
+            item_start = False
+            # A quote opens a quoted item only when it closes properly, as in
+            # _scan_flow_items: '90s or 5" is ordinary text, not a string.
+            end = _flow_quote_end_in_list(value, i)
+            if end is not None:
+                skip_to = end
+            continue
+        if ch == "[":
+            depth += 1
+            item_start = True
+        elif ch == "]":
+            depth -= 1
+            item_start = False
+            if depth == 0:
+                return i
+        elif ch == ",":
+            item_start = True
+        elif not ch.isspace():
+            item_start = False
+    return None
+
+
+def _flow_list_closed(value: str) -> bool:
+    """True when the inline list starting *value* closes on this line."""
+    return _flow_close_index(value) is not None
+
+
+def _flow_ends_value(value: str) -> bool:
+    """True when *value* is one inline list and nothing else: [a, b].
+
+    "[foo, Bar], baz" is plain text, as older versions read it.
+    """
+    idx = _flow_close_index(value)
+    return idx is not None and value[idx + 1:].strip() == ""
+
+
+def _parse_flow_list(value: str) -> list[str] | None:
+    """``[a, b]`` / ``["a", "b c"]`` -> list, or None when *value* is not a flow list."""
+    v = value.strip()
+    if len(v) >= 2 and v[0] == "[" and v[-1] == "]":
+        return _split_flow_items(v[1:-1])
+    return None
+
+
+def _quoted_end(text: str) -> int | None:
+    """Index just past the closing quote of the quoted scalar at the start."""
+    q = text[0]
+    i = 1
+    while i < len(text):
+        ch = text[i]
+        if q == '"' and ch == chr(92):
+            i += 2
+            continue
+        if ch == q:
+            if q == "'" and text[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            return i + 1
+        i += 1
+    return None
+
+
+def _strip_quoted_comment(value: str) -> str:
+    """Drop a comment that follows a quoted scalar: "ops bar" # note -> "ops bar".
+
+    The quotes are kept, so the value is still read as one quoted tag.
+    """
+    v = value.strip()
+    if len(v) < 2 or v[0] not in ("'", '"'):
+        return value
+    end = _quoted_end(v)
+    if end is None or end >= len(v):
+        return value
+    rest = v[end:]
+    if rest[0].isspace() and rest.lstrip().startswith("#"):
+        return v[:end]
+    if rest.startswith("#"):
+        return v[:end]
+    return value
+
+
 def _extract_frontmatter(text: str) -> tuple[dict, str]:
+    """Read a leading ``---`` YAML frontmatter block.
+
+    Handles the forms notes actually use: ``key: value``, quoted scalars,
+    inline lists (``tags: [a, b]``, including quoted items), and block lists
+    (``tags:`` followed by ``- item`` lines, indented or not). Keys are stored
+    lower-case so ``Tags`` and ``tags`` filter the same way. Other YAML
+    (nested maps, folded scalars) is kept as text on that key.
+    A trailing comment (``#`` after whitespace, outside quotes) is dropped
+    from list items and inline lists.  An inline list that is never closed
+    keeps the items written before the next ``key:`` line or the end of the
+    block, and does not consume that key.
+    """
     if not text.startswith("---"):
         return {}, text
     end = text.find("\n---", 3)
@@ -43,10 +369,81 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
     fm_block = text[3:end].strip()
     body = text[end + 4:].strip()
     meta: dict = {}
-    for line in fm_block.splitlines():
-        if ":" in line:
-            k, _, v = line.partition(":")
-            meta[k.strip()] = v.strip()
+    lines = fm_block.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or ":" not in line:
+            i += 1
+            continue
+        raw_key, _, raw_val = line.partition(":")
+        key = raw_key.strip().lower()
+        if not key:
+            i += 1
+            continue
+        val = _strip_quoted_comment(raw_val.strip())
+        # Multi-line flow list: ``tags: [`` then items until ``]``.
+        depth = 0
+        if val.startswith("[") and (_flow_list_closed(val) is False or _flow_ends_value(_strip_comment(val)[0])):
+            # Only list values lose a trailing comment; plain scalars keep theirs.
+            val, depth = _strip_comment(val)
+        if val.startswith("[") and not _flow_list_closed(val):
+            parts = [val]
+            i += 1
+            closed = False
+            while i < len(lines):
+                # A later ``key:`` line ends an unterminated list, so the
+                # fields after it are still read.
+                if _is_key_line(lines[i]) and not _flow_closes_before_next_key(lines, i):
+                    break
+                part, depth = _strip_comment(lines[i].strip(), depth)
+                parts.append(part)
+                i += 1
+                if part.endswith("]"):
+                    closed = True
+                    break
+            joined = " ".join(parts)
+            if closed:
+                parsed = _parse_flow_list(joined)
+                meta[key] = parsed if parsed is not None else joined
+            else:
+                # Unterminated: keep the items written so far, without the ``[``.
+                meta[key] = _split_flow_items(joined[1:])
+            continue
+        flow = _parse_flow_list(val) if val and val.startswith("[") and _flow_ends_value(val) else None
+        if flow is not None:
+            meta[key] = flow
+            i += 1
+            continue
+        if val == "":
+            items: list[str] = []
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j]
+                m = re.match(r"^\s*-\s+(.*)$", nxt)
+                if m:
+                    item = _strip_comment(m.group(1).strip())[0]
+                    if not _quoted_item(item):
+                        item = _unquote_scalar(item)
+                    if item:
+                        items.append(item)
+                    j += 1
+                    continue
+                if not nxt.strip() or nxt.strip().startswith("#"):
+                    j += 1
+                    continue
+                break
+            meta[key] = items if items else ""
+            i = j if items else i + 1
+            continue
+        if key == "tags" and len(val) >= 2 and val[0] == val[-1] and val[0] in '\'"':
+            # Keep the quotes on a quoted tags scalar, so tags: "bar baz"
+            # stays one tag when the stored value is read (split_tags).
+            meta[key] = val
+        else:
+            meta[key] = _unquote_scalar(val)
+        i += 1
     return meta, body
 
 
