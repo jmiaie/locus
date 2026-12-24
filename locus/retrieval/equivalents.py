@@ -6,72 +6,198 @@ such as ``vacation allowance`` therefore misses notes that say ``annual
 leave``. Dense re-rank cannot recover that hit: it only reorders the BM25
 candidate pool.
 
-This module keeps a small list of near-equivalents. At query time, a word
-or phrase whose terms are absent from the corpus may match a listed
-equivalent that *does* occur. Phrase equivalents must appear as consecutive
-index terms, so the single word ``annual`` is not treated as ``annual
-leave``. Equivalents are scored below the user's own words. Words the
-corpus already uses are left unchanged, so exact-match ranking stays the
-same. No model, no network, no extra dependency.
+At query time, a word or phrase whose terms are absent from the corpus may
+match a listed equivalent that *does* occur. Phrase equivalents must appear
+as consecutive index terms. Equivalents are scored below the user's own
+words. Words the corpus already uses are left unchanged.
+
+Built-in pairs live in :mod:`locus.retrieval.equivalent_vocab`. A store may
+add or disable pairs in ``equivalents.txt`` beside the store databases. The
+file is re-read when its timestamp changes, so a change does not need a
+re-index. No model, no network, no extra dependency.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+from .equivalent_vocab import GROUPS, ONE_WAY
 
 if TYPE_CHECKING:
     from ..memory.corpus import Corpus
 
-# Near-equivalents only. Broad related words (outage/incident, quota/limit,
-# start/launch, allowance/quota) stay out: they caused false matches when
-# every group member was treated as an independent OR term.
-EQUIVALENT_GROUPS: tuple[tuple[str, ...], ...] = (
-    ("vacation", "vacations", "pto", "paid time off", "annual leave", "holiday leave"),
-    ("laptop", "laptops", "notebook", "notebooks", "notebook computer"),
-    ("rollback", "roll back"),
-)
+logger = logging.getLogger(__name__)
 
-# Equivalent evidence is real, but weaker than the user's own words.
 EQUIVALENT_WEIGHT = 0.55
+# Cap how many equivalent hits are rescored, so a common phrase cannot
+# pull the whole store through Python scoring.
+EQUIV_DEPTH = 200
 
 _WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
 _SPACE = re.compile(r"\s+")
+_RULE = re.compile(
+    r"^(?:(disable)\s+)?(.+?)\s*(=|->)\s*(.+?)\s*$",
+    re.IGNORECASE,
+)
+_DISABLE_TERM = re.compile(r"^disable\s+(.+)$", re.IGNORECASE)
+
+# corpus id -> (stamp, index, phrases)
+_CACHE: dict[int, tuple[tuple, dict[str, tuple[str, ...]], tuple[str, ...]]] = {}
 
 
 def _norm(text: str) -> str:
-    return _SPACE.sub(" ", text.lower().replace("-", " ").replace("_", " ")).strip()
+    text = text.lower().replace("-", " ").replace("_", " ")
+    text = re.sub(r"[^\w\s]", " ", text)
+    return _SPACE.sub(" ", text).strip()
 
 
-def _build_index() -> dict[str, tuple[str, ...]]:
+def user_equivalents_path(corpus: "Corpus") -> Path:
+    env = os.environ.get("LOCUS_EQUIVALENTS", "").strip()
+    if env:
+        return Path(env).expanduser()
+    # Corpus lives in <store>/corpus; the user file sits in <store>.
+    return Path(corpus.store_path).parent / "equivalents.txt"
+
+
+def _stamp(path: Path) -> tuple:
+    try:
+        st = path.stat()
+        return (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (str(path), None, None)
+
+
+def _add(index: dict[str, list[str]], src: str, dst: str, bidirectional: bool) -> None:
+    src, dst = _norm(src), _norm(dst)
+    if not src or not dst or src == dst:
+        return
+    bucket = index.setdefault(src, [])
+    if dst not in bucket:
+        bucket.append(dst)
+    if bidirectional:
+        other = index.setdefault(dst, [])
+        if src not in other:
+            other.append(src)
+
+
+def _drop(index: dict[str, list[str]], src: str, dst: str, bidirectional: bool) -> None:
+    src, dst = _norm(src), _norm(dst)
+    if src in index:
+        index[src] = [x for x in index[src] if x != dst]
+        if not index[src]:
+            del index[src]
+    if bidirectional and dst in index:
+        index[dst] = [x for x in index[dst] if x != src]
+        if not index[dst]:
+            del index[dst]
+
+
+def _builtin_index() -> dict[str, list[str]]:
     index: dict[str, list[str]] = {}
-    for group in EQUIVALENT_GROUPS:
+    for group in GROUPS:
         members = tuple(dict.fromkeys(_norm(m) for m in group if _norm(m)))
         for member in members:
-            bucket = index.setdefault(member, [])
             for other in members:
-                if other != member and other not in bucket:
-                    bucket.append(other)
-    return {k: tuple(v) for k, v in index.items()}
+                if other != member:
+                    _add(index, member, other, False)
+    for src, dests in ONE_WAY.items():
+        for dst in dests:
+            _add(index, src, dst, False)
+    return index
 
 
-_INDEX = _build_index()
-_PHRASES = tuple(sorted((key for key in _INDEX if " " in key), key=lambda p: (-len(p), p)))
+def parse_equivalents_file(text: str, path: str = "equivalents.txt") -> tuple[list[tuple], list[str]]:
+    """Parse a user equivalents file.
+
+    Returns ``(rules, warnings)``. Each rule is
+    ``(disable, left, right, bidirectional)``. Bad lines are skipped with a
+    warning; they never raise.
+    """
+    rules: list[tuple] = []
+    warnings: list[str] = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        only = _DISABLE_TERM.match(line)
+        if only and "=" not in line and "->" not in line:
+            term = only.group(1).strip()
+            if not _norm(term):
+                warnings.append(f"{path}:{lineno}: ignored, empty disable")
+                continue
+            rules.append((True, term, "", False))
+            continue
+        m = _RULE.match(line)
+        if not m:
+            warnings.append(f"{path}:{lineno}: ignored, expected 'a = b', 'a -> b', 'disable a = b' or 'disable a'")
+            continue
+        disable, left, arrow, right = m.group(1), m.group(2).strip(), m.group(3), m.group(4).strip()
+        if not _norm(left) or not _norm(right):
+            warnings.append(f"{path}:{lineno}: ignored, empty side")
+            continue
+        rules.append((bool(disable), left, right, arrow == "="))
+    return rules, warnings
 
 
-def equivalents_of(term: str) -> tuple[str, ...]:
-    """Other members of *term*'s group, or empty."""
-    return _INDEX.get(_norm(term), ())
+def load_index(corpus: "Corpus") -> tuple[dict[str, tuple[str, ...]], tuple[str, ...]]:
+    """Built-in equivalents plus the store's user file, cached by file stamp."""
+    path = user_equivalents_path(corpus)
+    stamp = _stamp(path)
+    cached = _CACHE.get(id(corpus))
+    if cached and cached[0] == stamp:
+        return cached[1], cached[2]
+    index = _builtin_index()
+    if stamp[1] is not None:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as e:
+            logger.warning("Could not read equivalents file %s: %s", path, e)
+            text = ""
+        rules, warnings = parse_equivalents_file(text, str(path))
+        for warning in warnings:
+            logger.warning("%s", warning)
+        for disable, left, right, bidirectional in rules:
+            if disable and not right:
+                index.pop(_norm(left), None)
+                for src, dests in list(index.items()):
+                    index[src] = [d for d in dests if d != _norm(left)]
+                    if not index[src]:
+                        del index[src]
+            elif disable:
+                _drop(index, left, right, bidirectional)
+            else:
+                _add(index, left, right, bidirectional)
+    frozen = {k: tuple(v) for k, v in index.items()}
+    phrases = tuple(sorted((key for key in frozen if " " in key), key=lambda p: (-len(p), p)))
+    _CACHE[id(corpus)] = (stamp, frozen, phrases)
+    return frozen, phrases
 
 
-def query_keys(query: str) -> list[str]:
+def equivalents_stamp(corpus: "Corpus") -> str:
+    """Cache token for the current equivalents file."""
+    path = user_equivalents_path(corpus)
+    stamp = _stamp(path)
+    return f"{stamp[1]}:{stamp[2]}"
+
+
+def equivalents_of(corpus: "Corpus", term: str) -> tuple[str, ...]:
+    index, _phrases = load_index(corpus)
+    return index.get(_norm(term), ())
+
+
+def query_keys(corpus: "Corpus", query: str) -> list[str]:
     """Phrases from the equivalent list found in *query*, then remaining words."""
+    _index, phrases = load_index(corpus)
     text = _norm(query)
     keys: list[str] = []
     seen: set[str] = set()
     remaining = f" {text} "
-    for phrase in _PHRASES:
+    for phrase in phrases:
         needle = f" {phrase} "
         if needle in remaining:
             if phrase not in seen:
@@ -86,7 +212,6 @@ def query_keys(query: str) -> list[str]:
 
 
 def _df_map(corpus: "Corpus", analysed_terms: list[str]) -> dict[str, int]:
-    """Chunk frequency of already analysed terms, without reading postings."""
     terms = list(dict.fromkeys(analysed_terms))
     out = {t: 0 for t in terms}
     if not terms:
@@ -109,37 +234,11 @@ def _df_map(corpus: "Corpus", analysed_terms: list[str]) -> dict[str, int]:
     return out
 
 
-def _df(corpus: "Corpus", analysed_term: str) -> int:
-    """Chunk frequency of an already analysed term, without reading its postings."""
-    return _df_map(corpus, [analysed_term]).get(analysed_term, 0)
-
-
-def _analysed_present(corpus: "Corpus", phrase: str) -> bool:
-    terms = corpus.analyze(phrase)
-    if not terms:
-        return False
-    return all(_df(corpus, t) > 0 for t in terms)
-
-
-def _key_absent(corpus: "Corpus", key: str) -> bool:
-    terms = corpus.analyze(key)
-    if not terms:
-        words = [w for w in key.split() if len(w) > 1]
-        return all(_df(corpus, corpus.index_term(w)) == 0 for w in words) if words else True
-    return all(_df(corpus, t) == 0 for t in terms)
-
-
 def _chunk_terms(corpus: "Corpus", chunk) -> list[str]:
     return corpus.analyze(corpus._indexed_text(chunk.content, chunk.metadata))
 
 
 def _term_streams(corpus: "Corpus", chunk_ids: list[str]) -> dict[str, tuple[list[str], str | None]]:
-    """Analysed terms and parent section id for each chunk.
-
-    FTS5 already stores the analysed stream, so phrase checks do not
-    re-analyse the chunk text. The legacy backend has no term positions, so
-    it re-analyses the indexed text.
-    """
     ids = list(dict.fromkeys(chunk_ids))
     out: dict[str, tuple[list[str], str | None]] = {}
     if not ids:
@@ -178,11 +277,12 @@ def _has_phrase(terms: list[str], phrase: list[str]) -> bool:
 
 def planned_equivalents(corpus: "Corpus", query: str) -> list[dict]:
     """Equivalent phrases to try for out-of-vocabulary keys in *query*."""
-    keys = [key for key in query_keys(query) if key in _INDEX]
+    index, _phrases = load_index(corpus)
+    keys = [key for key in query_keys(corpus, query) if key in index]
     if not keys:
         return []
     analysed = {key: corpus.analyze(key) for key in keys}
-    equivs = {key: equivalents_of(key) for key in keys}
+    equivs = {key: equivalents_of(corpus, key) for key in keys}
     needed: list[str] = []
     for key in keys:
         needed.extend(analysed[key] or [corpus.index_term(w) for w in key.split() if len(w) > 1])
@@ -207,7 +307,12 @@ def planned_equivalents(corpus: "Corpus", query: str) -> list[dict]:
         if not absent(key):
             continue
         for equiv in equivs[key]:
-            if not present(equiv):
+            # A phrase equivalent must keep more than one analysed term.
+            # Otherwise "e-mail" would collapse to "mail".
+            terms = corpus.analyze(equiv)
+            words = _norm(equiv).split()
+            lossy = len(words) > 1 and len(terms) < len(words)
+            if not lossy and not present(equiv):
                 continue
             pair = (key, equiv)
             if pair in seen:
@@ -216,26 +321,60 @@ def planned_equivalents(corpus: "Corpus", query: str) -> list[dict]:
             planned.append({
                 "query": key,
                 "equivalent": equiv,
-                "terms": corpus.analyze(equiv),
-                "phrase": " " in equiv,
+                "terms": terms,
+                "phrase": len(terms) > 1,
+                "surface": _norm(equiv) if lossy else "",
             })
     return planned
 
 
+def _surface_ids(corpus: "Corpus", phrase: str, section_ids: list[str] | None) -> set[str]:
+    """Chunks whose raw text contains *phrase* after hyphen/space normalisation."""
+    needle = f" {_norm(phrase)} "
+    allowed = set(section_ids) if section_ids is not None else None
+    seeds = corpus.analyze(phrase)
+    if seeds:
+        ids = list(corpus._posting_list(seeds[0]))
+        chunks = corpus.get_chunks_batch(ids)
+        rows = [(cid, ch.content, json.dumps(ch.metadata)) for cid, ch in chunks.items()]
+    else:
+        with corpus._read_conn() as conn:
+            rows = conn.execute("SELECT id, content, metadata FROM chunks").fetchall()
+    kept: set[str] = set()
+    for cid, content, meta in rows:
+        if needle not in f" {_norm(content or '')} ":
+            continue
+        if allowed is not None:
+            parent = None
+            if meta:
+                try:
+                    parent = json.loads(meta).get("parent_id") if isinstance(meta, str) else None
+                except ValueError:
+                    parent = None
+            if parent not in allowed:
+                continue
+        kept.add(cid)
+        if len(kept) >= EQUIV_DEPTH:
+            break
+    return kept
+
+
 def _phrase_chunk_ids(corpus: "Corpus", item: dict, section_ids: list[str] | None) -> set[str]:
+    if item.get("surface"):
+        return _surface_ids(corpus, item["surface"], section_ids)
     terms = item["terms"]
     if not terms:
         return set()
     allowed = set(section_ids) if section_ids is not None else None
     if corpus.backend == "fts5" and item["phrase"]:
-        # The FTS body is the analysed term stream, so a quoted phrase is consecutive terms.
         match = '"' + " ".join(terms) + '"'
         kept: set[str] = set()
         with corpus._read_conn() as conn:
             rows = conn.execute(
                 "SELECT c.id, c.metadata FROM chunk_fts f "
-                "JOIN chunks c ON c.rowid = f.rowid WHERE chunk_fts MATCH ?",
-                (match,),
+                "JOIN chunks c ON c.rowid = f.rowid WHERE chunk_fts MATCH ? "
+                "ORDER BY f.rowid LIMIT ?",
+                (match, EQUIV_DEPTH),
             ).fetchall()
         for cid, meta in rows:
             if allowed is not None:
@@ -250,16 +389,15 @@ def _phrase_chunk_ids(corpus: "Corpus", item: dict, section_ids: list[str] | Non
             kept.add(cid)
         return kept
     if not item["phrase"] and len(terms) == 1:
-        ids = set(corpus._posting_list(terms[0]))
-        if allowed is None:
-            return ids
-        streams = _term_streams(corpus, list(ids))
-        return {cid for cid, (_seq, parent) in streams.items() if parent in allowed}
+        # Rank with BM25 and keep a bounded pool. Reading the whole posting
+        # list is what made a common equivalent slow on large stores.
+        ranked = corpus.search_bm25(terms, limit=EQUIV_DEPTH, section_ids=section_ids)
+        return {cid for cid, _score in ranked}
     postings = [set(corpus._posting_list(t)) for t in terms]
     ids = set.intersection(*postings) if postings else set()
     if not ids:
         return set()
-    streams = _term_streams(corpus, list(ids))
+    streams = _term_streams(corpus, list(ids)[:EQUIV_DEPTH])
     kept = set()
     for cid, (seq, parent) in streams.items():
         if allowed is not None and parent not in allowed:
@@ -275,7 +413,8 @@ def _phrase_chunk_ids(corpus: "Corpus", item: dict, section_ids: list[str] | Non
 def chunk_equivalents(corpus: "Corpus", query: str, chunk_id: str) -> list[dict]:
     """Equivalents of *query* that *chunk_id* actually contains."""
     with corpus.reuse_connection():
-        if not any(key in _INDEX for key in query_keys(query)):
+        index, _phrases = load_index(corpus)
+        if not any(key in index for key in query_keys(corpus, query)):
             return []
         planned = planned_equivalents(corpus, query)
         if not planned:
@@ -287,7 +426,11 @@ def chunk_equivalents(corpus: "Corpus", query: str, chunk_id: str) -> list[dict]
         found = []
         for item in planned:
             terms = item["terms"]
-            ok = _has_phrase(seq, terms) if item["phrase"] else all(t in seq for t in terms)
+            if item.get("surface"):
+                chunk = corpus.get_chunk(chunk_id)
+                ok = bool(chunk) and f" {item['surface']} " in f" {_norm(chunk.content)} "
+            else:
+                ok = _has_phrase(seq, terms) if item["phrase"] else all(t in seq for t in terms)
             if ok:
                 found.append({"query": item["query"], "equivalent": item["equivalent"]})
         return found
@@ -299,13 +442,10 @@ def search_bm25(
     limit: int = 10,
     section_ids: list[str] | None = None,
 ) -> list[tuple[str, float]]:
-    """BM25 ranking, with phrase-safe equivalents for absent query words.
-
-    When every query key is already in the corpus, this is ordinary
-    :meth:`Corpus.search_bm25` on the analysed query.
-    """
+    """BM25 ranking, with phrase-safe equivalents for absent query words."""
     terms = corpus.analyze(query)
-    if not any(key in _INDEX for key in query_keys(query)):
+    index, _phrases = load_index(corpus)
+    if not any(key in index for key in query_keys(corpus, query)):
         if not terms:
             return []
         return corpus.search_bm25(terms, limit=limit, section_ids=section_ids)
@@ -321,7 +461,7 @@ def search_bm25(
 def _search_planned(corpus, terms, planned, limit, section_ids):
     candidate_ids: set[str] = set()
     if terms:
-        depth = max(limit, corpus.chunk_count() or limit)
+        depth = max(limit, min(corpus.chunk_count() or limit, EQUIV_DEPTH))
         candidate_ids.update(cid for cid, _ in corpus.search_bm25(terms, limit=depth, section_ids=section_ids))
     equiv_ids: dict[str, set[str]] = {}
     for item in planned:

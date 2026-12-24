@@ -1115,7 +1115,11 @@ class LocusEngine:
                    use_links: bool, intent_val: str, mode: str = "",
                    signals: tuple = ()) -> str:
         import hashlib
-        raw = f"{query}|{limit}|{as_of}|{use_links}|{intent_val}|{mode}|{','.join(signals)}|{self.rerank_depth}|{self.rerank_alpha}"
+        from .retrieval.equivalents import equivalents_stamp
+        raw = (
+            f"{query}|{limit}|{as_of}|{use_links}|{intent_val}|{mode}|{','.join(signals)}"
+            f"|{self.rerank_depth}|{self.rerank_alpha}|eq:{equivalents_stamp(self.corpus)}"
+        )
         return hashlib.sha256(raw.encode()).hexdigest()[:20]
 
     def _invalidate_cache(self) -> None:
