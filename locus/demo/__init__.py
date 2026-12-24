@@ -148,10 +148,10 @@ EXAMPLES: tuple[Example, ...] = (
 
 # What the demo does not show.  Printed at the end and repeated in the guide.
 LIMITS: tuple[str, ...] = (
-    "Locus still matches words, not meanings. A few close equivalents are built in, so "
-    "'vacation allowance' can find notes that say 'annual leave'. A phrase equivalent has to "
-    "appear as that phrase: 'vacation' does not match a note that only says 'annual'. Words "
-    "with no listed equivalent, such as 'sabbatical stipend', still return nothing.",
+    "Locus still matches words, not meanings. A built-in equivalent list lets some reworded "
+    "questions through, so 'vacation allowance' can find notes that say 'annual leave'. A phrase "
+    "equivalent has to appear as that phrase: 'vacation' does not match a note that only says "
+    "'annual'. Words with no listed equivalent, such as 'sabbatical stipend', still return nothing.",
     "The sample folder has 14 short notes. It shows how Locus behaves. It says nothing about "
     "accuracy on your documents; the benchmark numbers and their caveats are in the README.",
     "Locus returns passages. It does not write an answer. Your agent or you read the passages.",

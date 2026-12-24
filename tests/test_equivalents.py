@@ -180,3 +180,57 @@ def test_cli_finds_vacation_allowance(tmp_path):
     why = json.loads(explained)
     assert why["bm25_equivalent_matches"]
     assert "not the query's own words" in why["narrative"]
+
+
+def test_broader_equivalents_and_notebook_sense(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "wifi.md").write_text("The office wi-fi password is on the card.\n")
+    (docs / "login.md").write_text("If you cannot log in, reset the password.\n")
+    (docs / "outage.md").write_text("A database outage means the API is down.\n")
+    (docs / "wfh.md").write_text("Staff may work from home two days a week.\n")
+    (docs / "laptop.md").write_text("Each starter receives a laptop.\n")
+    (docs / "paper.md").write_text("Paper notebooks are in the cupboard.\n")
+    (docs / "colour.md").write_text("The primary colour is teal.\n")
+    (docs / "other.md").write_text("Visitor badges are kept at reception.\n")
+    eng = LocusEngine(store_path=tmp_path / ".locus")
+    eng.index(docs)
+    assert eng.retrieve("wifi", limit=3)[0].doc_path == "wifi.md"
+    assert eng.retrieve("login", limit=3)[0].doc_path == "login.md"
+    assert eng.retrieve("downtime", limit=3)[0].doc_path == "outage.md"
+    assert eng.retrieve("wfh", limit=3)[0].doc_path == "wfh.md"
+    assert eng.retrieve("color", limit=3)[0].doc_path == "colour.md"
+    assert [h.doc_path for h in eng.retrieve("notebook", limit=5)] == ["paper.md"]
+    assert eng.retrieve("laptop", limit=3)[0].doc_path == "laptop.md"
+    assert eng.retrieve("xyzzy plugh", limit=3) == []
+
+
+def test_user_equivalents_add_disable_and_survive_bad_lines(tmp_path, caplog):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "cv.md").write_text("Send a CV to the hiring inbox.\n")
+    (docs / "outage.md").write_text("A database outage means the API is down.\n")
+    (docs / "other.md").write_text("Visitor badges are kept at reception.\n")
+    store = tmp_path / ".locus"
+    eng = LocusEngine(store_path=store)
+    eng.index(docs)
+    assert eng.retrieve("resume", limit=3, use_cache=True) == []
+    (store / "equivalents.txt").write_text("resume = cv\nnot a rule\n", encoding="utf-8")
+    hits = eng.retrieve("resume", limit=3, use_cache=True)
+    assert hits and hits[0].doc_path == "cv.md"
+    (store / "equivalents.txt").write_text("disable downtime\n", encoding="utf-8")
+    assert eng.retrieve("downtime", limit=3, use_cache=True) == []
+    # A read-only engine sees the same file and does not write the store.
+    ro = LocusEngine(store_path=store, read_only=True)
+    assert ro.retrieve("downtime", limit=3) == []
+
+
+def test_rm3_and_hybrid_find_a_reworded_question(tmp_path):
+    eng = LocusEngine(store_path=tmp_path / ".locus")
+    eng.index(NOTES_DIR)
+    rm3 = eng.retrieve("vacation allowance", limit=3, expansion="rm3", use_cache=False)
+    assert rm3 and any("time-off" in h.doc_path for h in rm3)
+    hybrid = eng.retrieve("vacation allowance", limit=3, mode="hybrid", use_cache=False)
+    assert hybrid and any("time-off" in h.doc_path for h in hybrid)
+    streamed = list(eng.stream_retrieve("vacation allowance", limit=3))
+    assert streamed

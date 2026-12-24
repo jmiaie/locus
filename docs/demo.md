@@ -118,7 +118,7 @@ What to notice: `type` is a frontmatter field in each note. Filters also take a 
 
 ## What this demo does not show
 
-- Locus still matches words, not meanings. A short built-in equivalent list lets `vacation allowance` find notes that say `annual leave`. The phrase has to appear as a phrase, so `vacation` does not match a note that only says `annual`. Words with no listed equivalent, such as `sabbatical stipend`, still return nothing.
+- Locus still matches words, not meanings. A built-in equivalent list lets some reworded questions through, so `vacation allowance` can find notes that say `annual leave`. The phrase has to appear as a phrase, so `vacation` does not match a note that only says `annual`. Words with no listed equivalent, such as `sabbatical stipend`, still return nothing. A store can add or disable pairs in `equivalents.txt`.
 - The sample folder has 14 short notes. It says nothing about accuracy on your documents.
 - Locus returns passages. It does not write an answer. Your agent or you read the passages.
 - The demo uses the default keyword mode. The knowledge graph, hybrid re-rank and the optional dense re-rank are not part of it; see [features](features.md).
