@@ -148,8 +148,10 @@ EXAMPLES: tuple[Example, ...] = (
 
 # What the demo does not show.  Printed at the end and repeated in the guide.
 LIMITS: tuple[str, ...] = (
-    "Locus matches words, not meanings. Ask for 'vacation allowance' and nothing comes back, "
-    "because the notes say 'annual leave'. An agent using Locus rewords and asks again.",
+    "Locus still matches words, not meanings. A few close equivalents are built in, so "
+    "'vacation allowance' can find notes that say 'annual leave'. A phrase equivalent has to "
+    "appear as that phrase: 'vacation' does not match a note that only says 'annual'. Words "
+    "with no listed equivalent, such as 'sabbatical stipend', still return nothing.",
     "The sample folder has 14 short notes. It shows how Locus behaves. It says nothing about "
     "accuracy on your documents; the benchmark numbers and their caveats are in the README.",
     "Locus returns passages. It does not write an answer. Your agent or you read the passages.",
@@ -284,7 +286,10 @@ def ask(engine, question: str, run: Run | None = None, **overrides) -> RunResult
         hits.append(Hit(
             rank=i, chunk_id=c.chunk_id, doc_path=c.doc_path, section=section, score=float(c.score),
             provenance=c.provenance, text=_section_and_text(c.content or "", section),
-            matched_terms=list(why.get("bm25_matched_terms", [])), narrative=why.get("narrative", ""),
+            matched_terms=list(why.get("bm25_matched_terms", [])) + [
+                f"{item['query']} → {item['equivalent']}"
+                for item in why.get("bm25_equivalent_matches") or []
+            ], narrative=why.get("narrative", ""),
             followup=bool(run.read) and c.chunk_id not in plain_ids,
             lines=_section_lines(c.content or "", section),
         ))

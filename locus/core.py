@@ -54,6 +54,7 @@ from .memory.corpus import TINY_CORPUS_DOCS, Corpus
 from .memory.knowledge_graph import TemporalKG
 from .memory.entity_resolver import EntityResolver
 from .retrieval.bm25 import BM25Retriever, ScoredChunk
+from .retrieval.equivalents import chunk_equivalents
 from .retrieval.kg_retrieval import KGRetriever, kg_source_scores
 from .retrieval.link_walker import LinkWalker
 from .retrieval.structural import StructuralRetriever, score_frontmatter
@@ -1323,6 +1324,14 @@ class LocusEngine:
                 result["bm25_matched_terms"] = matched
                 where = "this chunk's index text" if chunk.metadata.get("context") else "this chunk"
                 signals.append(f"BM25: terms [{', '.join(matched)}] appear in {where}")
+            equiv = chunk_equivalents(self.corpus, query, chunk_id)
+            if equiv:
+                result["bm25_equivalent_matches"] = equiv
+                bits = [
+                    f"'{item['query']}' matched equivalent '{item['equivalent']}'"
+                    for item in equiv
+                ]
+                signals.append("BM25: " + "; ".join(bits) + ", not the query's own words")
 
             # KG — which query entities link to this document?
             query_entities = once("entities", lambda: extract_query_entities(query))

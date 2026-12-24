@@ -118,7 +118,7 @@ What to notice: `type` is a frontmatter field in each note. Filters also take a 
 
 ## What this demo does not show
 
-- Locus matches words, not meanings. Ask for `vacation allowance` and nothing comes back, because the notes say `annual leave`. An agent using Locus rewords and asks again.
+- Locus still matches words, not meanings. A short built-in equivalent list lets `vacation allowance` find notes that say `annual leave`. The phrase has to appear as a phrase, so `vacation` does not match a note that only says `annual`. Words with no listed equivalent, such as `sabbatical stipend`, still return nothing.
 - The sample folder has 14 short notes. It says nothing about accuracy on your documents.
 - Locus returns passages. It does not write an answer. Your agent or you read the passages.
 - The demo uses the default keyword mode. The knowledge graph, hybrid re-rank and the optional dense re-rank are not part of it; see [features](features.md).
@@ -126,8 +126,8 @@ What to notice: `type` is a frontmatter field in each note. Filters also take a 
 ## Your turn
 
 1. Ask your own question: `locus --store locus-demo/.locus retrieve "who is the final escalation?"`
-2. See the limit for yourself: search for `vacation allowance`, then for `annual leave allowance`.
-3. In `notes/handbook/time-off-2026.md`, add the sentence "Annual leave is also called vacation." under the `## Annual leave` heading. Run `locus --store locus-demo/.locus sync locus-demo/notes` and search for `vacation allowance` again: that section now comes back.
+2. Search for `vacation allowance`, then for `annual leave allowance`. The first question finds the time-off notes through the built-in equivalent `annual leave`. `locus explain` says that match used an equivalent, not the query's own words.
+3. Search for `sabbatical stipend`. Nothing comes back, because neither word is in the notes and neither has a listed equivalent.
 4. Give the index to your agent over MCP. Claude Code: `claude mcp add locus-demo -- uvx locus-rag mcp --store /absolute/path/to/locus-demo/.locus`. Then ask it: "Search the Lanternfish notes for how the February outage was fixed, and say why each result matched."
 5. Do the same with a folder of your own: `locus --store ~/.locus index ~/notes`.
 

@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+- **Close equivalents for query words the notes do not use.** Default BM25 still ranks the user's own words first. When a query word or phrase is absent from the corpus, a short built-in list may match a near-equivalent that the notes do use, so `vacation allowance` and `PTO` can find notes that say `annual leave`. Phrase equivalents must appear as consecutive index terms: `vacation` does not match a note that only says `annual`. Equivalent evidence is scored below the user's own words, and a word the corpus already uses is not expanded. `explain` reports an equivalent match separately from the query's own terms. Unknown words with no listed equivalent still return nothing. The list is local and deterministic: no model, no network, no new dependency. It applies to the FTS5 backend and the pure-Python fallback, and to the Python API, CLI, MCP and HTTP, including read-only mode.
+
 ---
 
 ## [1.7.0] - 2026-12-21

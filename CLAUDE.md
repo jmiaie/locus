@@ -14,7 +14,7 @@ locus --help             # CLI entry point
 
 **Zero external dependencies** — everything uses Python stdlib. `sqlite3`, `re`, `pathlib`, `threading`, `http.server`, `hashlib`, `json`. This is a hard constraint — do not add runtime deps.
 
-**BM25 first, five optional signals** — BM25 is stage 1 and the default (`mode="bm25"`). KGRetriever, LinkWalker, StructuralRetriever, RecencyRetriever and LinkPopularityRetriever re-rank the BM25 candidates only in `mode="hybrid"`, because the hybrid re-rank did not beat BM25 on the public BEIR test sets (see `docs/benchmarks.md`). All return `list[ScoredChunk]` and are fused in `LocusEngine.retrieve()` via `rrf_fuse()`. Adding a 7th signal means creating a new file in `locus/retrieval/`, adding it to `LocusEngine.__init__`, and adding it to the `rrf_fuse()` call.
+**BM25 first, five optional signals** — BM25 is stage 1 and the default (`mode="bm25"`). Query words absent from the corpus may match a short built-in equivalent list (`locus/retrieval/equivalents.py`); phrase equivalents must match as phrases, and `explain` reports those matches. KGRetriever, LinkWalker, StructuralRetriever, RecencyRetriever and LinkPopularityRetriever re-rank the BM25 candidates only in `mode="hybrid"`, because the hybrid re-rank did not beat BM25 on the public BEIR test sets (see `docs/benchmarks.md`). All return `list[ScoredChunk]` and are fused in `LocusEngine.retrieve()` via `rrf_fuse()`. Adding a 7th signal means creating a new file in `locus/retrieval/`, adding it to `LocusEngine.__init__`, and adding it to the `rrf_fuse()` call.
 
 **SQLite everywhere** — corpus index, KG triples, entity aliases, bulletin entries. All in the `.locus/` store directory. No external databases.
 
@@ -67,6 +67,7 @@ Extras:     LocusWatcher · LocusEval · OMPABridge · LocusDoctor · KGExporter
 | `locus/memory/chunker.py` | `Chunker` — section-aware + word-count splitting |
 | `locus/memory/extractor.py` | `extract_triples_from_text()` — prose triple extraction |
 | `locus/retrieval/bm25.py` | `BM25Retriever` — IDF-cached, batch chunk fetch |
+| `locus/retrieval/equivalents.py` | Phrase-safe equivalents for query words the corpus does not use |
 | `locus/retrieval/context.py` | Opt-in extractive context prefix for contextual BM25 |
 | `locus/retrieval/toc.py` | Opt-in heading-tree constrained BM25 |
 | `locus/retrieval/agentic.py` | Opt-in bounded retrieve-then-read loop |

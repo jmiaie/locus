@@ -140,8 +140,8 @@ def _render(result, command: str) -> str:
         out.append("The read loop ran these searches:\n\n" + "\n".join(f"- `{_plain(s)}`" for s in result.steps))
     if not result.hits:
         out.append(
-            "**No results.** Locus matches words (and their stems), not meanings. "
-            "Try words that appear in the notes, or remove a filter."
+            "**No results.** Locus matches words (and their stems), plus a short list of "
+            "close equivalents. Try words that appear in the notes, or remove a filter."
         )
     for h in result.hits:
         where = f"`{h.doc_path}` > {h.section}" if h.section else f"`{h.doc_path}`"
@@ -276,8 +276,8 @@ def _result_json(question: str, run, result) -> dict:
     }
     if not result.hits:
         out["hint"] = (
-            "No results. Locus matches words and their stems, not meanings. "
-            "Try words that appear in the notes, or drop a filter."
+            "No results. Locus matches words and their stems, plus a short list of "
+            "close equivalents. Try words that appear in the notes, or drop a filter."
         )
     return out
 

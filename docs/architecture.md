@@ -22,7 +22,7 @@ Locus is three layers - memory, retrieval, and interface - with no layer dependi
 │  └────────────────┘  └──────────────────┘  └─────────────────┘  │
 ├─────────────────────────────────────────────────────────────────┤
 │  Retrieval Layer                                                  │
-│  BM25Retriever  ·  KGRetriever  ·  LinkWalker                    │
+│  BM25Retriever (+ close equivalents)  ·  KGRetriever  ·  LinkWalker │
 │  StructuralRetriever  ·  RecencyRetriever  ·  LinkPopularity     │
 │  ──────────────────────────────────────────────────────────────  │
 │  RRF Fusion  ·  QueryClassifier  ·  ContextBulletin              │
