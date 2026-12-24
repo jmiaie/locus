@@ -42,12 +42,21 @@ def _unquote_scalar(value: str) -> str:
     return v
 
 
-def _strip_comment(value: str) -> str:
+def _strip_comment(value: str, flow_depth: int = 0) -> tuple[str, int]:
     """Drop a trailing YAML comment (``#`` preceded by whitespace) outside quotes.
 
-    A ``#`` inside quotes, or with no whitespace before it (``C#``, ``#ops``),
+    Returns ``(text, flow_depth)``; pass the returned depth back in for the
+    next line of a multi-line inline list.
+
+    A ``#`` inside quotes, or with no whitespace before it (C#, ``#ops``),
     is part of the value.  A quote opens a quoted scalar only at the start of
     a value or item, so the apostrophe in ``don't`` is ordinary text.
+
+    Inside an inline list ``[...]``, a ``#`` that starts an item and is
+    followed by a non-space character is a hash-style tag, not a comment:
+    ``[#foo, #bar]`` keeps both items (older versions matched both, although
+    YAML reads ``#bar]`` as a comment).  ``# note`` (``#`` followed by a
+    space) is still a comment.
     """
     quote = ""
     item_start = True
@@ -61,12 +70,21 @@ def _strip_comment(value: str) -> str:
             item_start = False
             continue
         if ch == "#" and i > 0 and value[i - 1] in " \t":
-            return value[:i].rstrip()
-        if ch in ",[":
+            hash_tag = (flow_depth > 0 and item_start
+                        and i + 1 < len(value) and not value[i + 1].isspace())
+            if not hash_tag:
+                return value[:i].rstrip(), flow_depth
+        if ch == "[":
+            flow_depth += 1
+            item_start = True
+        elif ch == "]":
+            flow_depth = max(flow_depth - 1, 0)
+            item_start = False
+        elif ch == ",":
             item_start = True
         elif not ch.isspace():
             item_start = False
-    return value
+    return value, flow_depth
 
 
 def _is_key_line(line: str) -> bool:
@@ -84,7 +102,7 @@ def _flow_closes_before_next_key(lines: list[str], start: int) -> bool:
     for line in lines[start + 1:]:
         if _is_key_line(line):
             return False
-        if _strip_comment(line.strip()).endswith("]"):
+        if _strip_comment(line.strip(), 1)[0].endswith("]"):
             return True
     return False
 
@@ -171,9 +189,10 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
             continue
         val = raw_val.strip()
         # Multi-line flow list: ``tags: [`` then items until ``]``.
+        depth = 0
         if val.startswith("["):
             # Only list values lose a trailing comment; plain scalars keep theirs.
-            val = _strip_comment(val)
+            val, depth = _strip_comment(val)
         if val.startswith("[") and not val.endswith("]"):
             parts = [val]
             i += 1
@@ -183,7 +202,7 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
                 # fields after it are still read.
                 if _is_key_line(lines[i]) and not _flow_closes_before_next_key(lines, i):
                     break
-                part = _strip_comment(lines[i].strip())
+                part, depth = _strip_comment(lines[i].strip(), depth)
                 parts.append(part)
                 i += 1
                 if part.endswith("]"):
@@ -209,7 +228,7 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
                 nxt = lines[j]
                 m = re.match(r"^\s*-\s+(.*)$", nxt)
                 if m:
-                    item = _unquote_scalar(_strip_comment(m.group(1).strip()))
+                    item = _unquote_scalar(_strip_comment(m.group(1).strip())[0])
                     if item:
                         items.append(item)
                     j += 1
@@ -221,7 +240,12 @@ def _extract_frontmatter(text: str) -> tuple[dict, str]:
             meta[key] = items if items else ""
             i = j if items else i + 1
             continue
-        meta[key] = _unquote_scalar(val)
+        if key == "tags" and len(val) >= 2 and val[0] == val[-1] and val[0] in '\'"':
+            # Keep the quotes on a quoted tags scalar, so tags: "bar baz"
+            # stays one tag when the stored value is read (split_tags).
+            meta[key] = val
+        else:
+            meta[key] = _unquote_scalar(val)
         i += 1
     return meta, body
 

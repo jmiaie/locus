@@ -221,3 +221,94 @@ def test_tag_filter_matches_commented_tag_lists(tmp_path):
     })
     hits = eng.retrieve("pump valve", limit=10, use_cache=False, filters={"tags": ["ops"]})
     assert {h.doc_path for h in hits} == {"block_comment.md", "flow_comment.md"}
+
+
+# ---------------------------------------------------------------------------
+# QA round: quoted scalars, old stores, hash-style tags in inline lists
+# ---------------------------------------------------------------------------
+
+def _docs_matching(eng, tag):
+    hits = eng.retrieve("valve", limit=20, use_cache=False, filters={"tags": [tag]})
+    return {h.doc_path for h in hits}
+
+
+def _store_old_frontmatter(store, doc_path, frontmatter):
+    """Rewrite a document's stored frontmatter, as an older version stored it."""
+    import sqlite3
+    db = Path(store) / "corpus" / "corpus.sqlite3"
+    conn = sqlite3.connect(db)
+    try:
+        rows = conn.execute("SELECT rowid, metadata FROM chunks WHERE doc_path = ?", (doc_path,)).fetchall()
+        assert rows
+        for rowid, metadata in rows:
+            meta = json.loads(metadata or "{}")
+            meta["frontmatter"] = frontmatter
+            conn.execute("UPDATE chunks SET metadata = ? WHERE rowid = ?", (json.dumps(meta, sort_keys=True), rowid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_quoted_tags_scalar_is_one_tag(tmp_path):
+    meta, _ = _extract_frontmatter('---\ntags: "bar baz"\n---\nBody\n')
+    assert split_tags(meta["tags"]) == ["bar baz"]
+    meta, _ = _extract_frontmatter("---\ntags: 'bar baz'\n---\nBody\n")
+    assert split_tags(meta["tags"]) == ["bar baz"]
+    eng = _index_tagged(tmp_path, {
+        "quoted.md": '---\ntags: "bar baz"\n---\n# Q\n\nThe valve pressure is logged.\n',
+        "single.md": "---\ntags: 'bar baz'\n---\n# S\n\nThe valve pressure is checked.\n",
+        "plain.md": "---\ntags: bar baz\n---\n# P\n\nThe valve pressure is noted.\n",
+    })
+    assert _docs_matching(eng, "bar baz") == {"quoted.md", "single.md"}
+    # An unquoted scalar is still split on spaces, as before.
+    assert _docs_matching(eng, "bar") == {"plain.md"}
+    assert _docs_matching(eng, "baz") == {"plain.md"}
+
+
+def test_store_built_by_older_version_reads_quoted_scalar_and_commented_list(tmp_path):
+    eng = _index_tagged(tmp_path, {
+        "quoted.md": '---\ntags: "bar baz"\n---\n# Q\n\nThe valve pressure is logged.\n',
+        "flow_comment.md": "---\ntags: [ops, Runbook] # main\n---\n# F\n\nThe valve pressure is checked.\n",
+        "unclosed.md": "---\ntags: [ops,\ntitle: Broken\n---\n# U\n\nThe valve pressure is noted.\n",
+    })
+    store = tmp_path / ".locus"
+    eng.corpus.close() if hasattr(eng.corpus, "close") else None
+    # Values exactly as base b365cec stored them (raw text of the line).
+    _store_old_frontmatter(store, "quoted.md", {"tags": '"bar baz"'})
+    _store_old_frontmatter(store, "flow_comment.md", {"tags": "[ops, Runbook] # main"})
+    _store_old_frontmatter(store, "unclosed.md", {"tags": "[ops,", "title": "Broken"})
+    eng = LocusEngine(store_path=store)
+    assert _docs_matching(eng, "bar baz") == {"quoted.md"}
+    assert _docs_matching(eng, "ops") == {"flow_comment.md", "unclosed.md"}
+    assert _docs_matching(eng, "runbook") == {"flow_comment.md"}
+    assert "flow_comment.md" not in _docs_matching(eng, "main")
+
+
+def test_hash_style_tags_in_inline_lists_are_kept(tmp_path):
+    for text, want in [
+        ("---\ntags: [#foo, #bar]\n---\nBody\n", ["#foo", "#bar"]),
+        ("---\ntags: [ops, #foo]\n---\nBody\n", ["ops", "#foo"]),
+        ("---\ntags: [#foo, #bar] # main\n---\nBody\n", ["#foo", "#bar"]),
+        ("---\ntags: [\n  #foo,\n  #bar\n]\n---\nBody\n", ["#foo", "#bar"]),
+        # '# note' (with a space) is still a comment.
+        ("---\ntags: [ops, # note\n  runbook]\n---\nBody\n", ["ops", "runbook"]),
+        ("---\ntags: [\n  ops, # note\n  runbook\n]\n---\nBody\n", ["ops", "runbook"]),
+    ]:
+        meta, _ = _extract_frontmatter(text)
+        assert meta["tags"] == want, text
+    eng = _index_tagged(tmp_path, {
+        "hash.md": "---\ntags: [#foo, #bar]\n---\n# H\n\nThe valve pressure is logged.\n",
+    })
+    assert _docs_matching(eng, "foo") == {"hash.md"}
+    assert _docs_matching(eng, "bar") == {"hash.md"}
+
+
+def test_explain_and_hit_metadata_keep_quoted_comma_item(tmp_path):
+    eng = _index_tagged(tmp_path, {
+        "quoted_comma.md": '---\ntags: ["a, b", c]\n---\n# Q\n\nThe valve pressure is logged.\n',
+    })
+    hit = eng.retrieve("valve", limit=5, use_cache=False, filters={"path": "quoted_comma.md"})[0]
+    assert eng.explain(hit.chunk_id, "valve")["frontmatter"]["tags"] == ["a, b", "c"]
+    fm = eng.corpus.doc_frontmatter(["quoted_comma.md"])["quoted_comma.md"]
+    assert result_metadata(fm)["tags"] == ["a, b", "c"]
+    assert _docs_matching(eng, "a, b") == {"quoted_comma.md"}

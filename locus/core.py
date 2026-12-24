@@ -170,12 +170,12 @@ def _display_frontmatter(fm: dict) -> dict:
     Older stores may still hold an inline list as the string ``"[a, b]"``;
     ``explain`` shows that as a list too. Display only.
     """
-    from .retrieval.filters import split_tags
+    from .retrieval.filters import display_tags
 
     out: dict = {}
     for key, value in (fm or {}).items():
         if str(key).lower() == "tags":
-            tags = split_tags(value)
+            tags = display_tags(value)
             out[key] = tags if tags else value
         elif isinstance(value, str) and value.startswith("[") and value.endswith("]"):
             items = [v.strip().strip("'\"") for v in value[1:-1].split(",")]
@@ -192,7 +192,7 @@ def result_metadata(fm: dict) -> dict:
     order, split the way tag filters split it (``a, b``, ``[a, b]``, ``#a #b``),
     with quotes and ``#`` removed and case kept.
     """
-    from .retrieval.filters import frontmatter_get, split_tags
+    from .retrieval.filters import display_tags, frontmatter_get
 
     out: dict = {}
     date = frontmatter_get(fm, "date")
@@ -200,7 +200,7 @@ def result_metadata(fm: dict) -> dict:
         out["date"] = str(date).strip().strip("'\"")
     raw = frontmatter_get(fm, "tags")
     if raw not in (None, "", []):
-        tags = split_tags(raw)
+        tags = display_tags(raw)
         if tags:
             out["tags"] = tags
     return out
