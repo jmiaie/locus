@@ -352,6 +352,24 @@ def _legacy_items(text: str) -> list[_Item]:
     return out
 
 
+def _nested_single_item(part: Any) -> list[_Item]:
+    """Inner tags of the only item of a stored list written as [[foo]].
+
+    The outer list brackets are gone when the list is stored, so [[foo]] is
+    stored as the one item "[foo]" ([[[foo]]] as "[[foo]]").  1.7.0 dropped
+    every outer bracket, so it matched foo.  Only a list with one item is
+    read this way: [[foo], ops] did not match foo on 1.7.0.
+    """
+    if not isinstance(part, str):
+        return []
+    t = part.strip()
+    out: list[_Item] = []
+    while len(t) >= 2 and t[0] == "[" and t[-1] == "]" and not _quoted_scalar(t):
+        t = t[1:-1].strip()
+        out.extend(_stored_list_item(t) if t.startswith("[") else _value_item(t, False))
+    return out
+
+
 def _tag_items(raw: Any) -> list[_Item]:
     if raw is None or raw == "":
         return []
@@ -359,6 +377,8 @@ def _tag_items(raw: Any) -> list[_Item]:
         out: list[_Item] = []
         for part in raw:
             out.extend(_stored_list_item(part))
+        if len(raw) == 1:
+            out.extend(_nested_single_item(next(iter(raw))))
         return out
     return _legacy_items(str(raw))
 
@@ -425,7 +445,12 @@ def _expand(items: list[_Item], keep_comma_whole: bool) -> set[str]:
             # A quoted item that holds a '#' ("a # b", "ops # bar") is also matched
             # by its words, as 1.7.0 matched it.  A quoted item without '#' ("bar baz")
             # stays one tag.
-            out.update(w.strip("'\"#").lower() for w in tag.split() if w.strip("'\"#"))
+            out.update(w.strip(",'\"#").lower() for w in tag.split() if w.strip(",'\"#"))
+        bare = low.strip('"\'')
+        if kind != "quoted" and bare and bare != low:
+            # 1.7.0 dropped quotes at the ends of a tag, so '90s also matched
+            # 90s, and rock' also matched rock.
+            out.add(bare)
         if kind != "quoted" and low.endswith("#") and low.strip("#"):
             # 1.7.0 dropped '#' at the ends of a tag, so C# also matched c.
             out.add(low.rstrip("#"))
@@ -435,10 +460,21 @@ def _expand(items: list[_Item], keep_comma_whole: bool) -> set[str]:
 
 def _v170_tokens(text: str) -> set[str]:
     """Tags as 1.7.0 read them: split on commas and whitespace, quotes, '#'
-    and outer brackets removed.  Used for matching only, so a note indexed by
-    1.7.0 still matches every tag filter that found it there."""
-    items = re.split(r"[,\s]+", text.strip().strip("[]"))
-    return {t.strip().strip("'\"#").lower() for t in items if t.strip().strip("'\"#")}
+    and outer brackets removed.  Used for matching only on values stored as
+    text by an older version (match_tags), so such a store keeps most of the
+    matches 1.7.0 gave.  It does not keep all of them: a filter value with
+    spaces is one tag, a bracketed filter value is literal, comment words are
+    dropped, and a quoted "bar baz" is one tag once the store is synced."""
+    text = text.strip().strip("[]")
+    items = [t.strip() for t in re.split(r"[,\s]+", text)]
+    out = {t.strip("\"'#").lower() for t in items if t.strip("\"'#")}
+    # 1.7.0 split on whitespace only, so a comma-separated item kept a quote
+    # at its start or end: ['tis, ops] also matched --tag "'tis" before a sync.
+    for t in re.split(r"\s+", text):
+        t = t.strip(",#").lower()
+        if t and t.strip("\"'#") and (t[0] in "\"'" or t[-1] in "\"'"):
+            out.add(t)
+    return out
 
 
 def parse_tags(raw: Any) -> set[str]:
@@ -503,8 +539,9 @@ def parse_filter_tags(value: Any) -> set[str]:
     """Tags a filter value asks for.
 
     A value with spaces is one tag, so --tag "bar baz" asks for the tag
-    "bar baz".  A note whose tags are the separate words "bar" and "baz"
-    still matches, because its tag set also holds the joined words.
+    "bar baz" and does not match a note whose tags are the separate tags
+    "bar" and "baz", such as [bar, baz].  A comma separates tags, so
+    --tag "bar, baz" asks for both.
     """
     out: set[str] = set()
     for tag, kind in _filter_items(value):

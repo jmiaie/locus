@@ -50,6 +50,20 @@ def _is_hash_tag(text: str, i: int) -> bool:
     return i + 1 < len(text) and not text[i + 1].isspace()
 
 
+def _quote_closes(text: str, start: int) -> bool:
+    """True when the quote at *start* is closed later in *text*."""
+    q = text[start]
+    i = start + 1
+    while i < len(text):
+        if q == chr(34) and text[i] == chr(92):
+            i += 2
+            continue
+        if text[i] == q:
+            return True
+        i += 1
+    return False
+
+
 def _strip_comment(value: str, flow_depth: int = 0) -> tuple[str, int]:
     """Drop a YAML comment from a list value or list item, outside quotes.
 
@@ -79,7 +93,9 @@ def _strip_comment(value: str, flow_depth: int = 0) -> tuple[str, int]:
                 quote = ""
             continue
         if ch in '"\'' and item_start:
-            quote = ch
+            # Only a quote that closes properly opens a quoted scalar; '90s is text.
+            if _quote_closes(value, i):
+                quote = ch
             item_start = False
             closed_flow = False
             continue
@@ -221,19 +237,42 @@ def _split_flow_items(inner: str) -> list[str]:
     return out
 
 
+def _flow_quote_end_in_list(text: str, start: int) -> int | None:
+    """Index just past the closing quote of the quoted item that starts at
+    *start* inside an inline list, or None when the quote does not close
+    properly (it is then ordinary text, as in '90s)."""
+    q = text[start]
+    i = start + 1
+    while i < len(text):
+        ch = text[i]
+        if q == '"' and ch == chr(92):
+            i += 2
+            continue
+        if ch == q:
+            if q == "'" and text[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            rest = text[i + 1:].lstrip()
+            return i + 1 if not rest or rest[0] in ",]" else None
+        i += 1
+    return None
+
+
 def _flow_close_index(value: str) -> int | None:
     """Index of the ']' that closes the '[' at the start of *value*, or None."""
     depth = 0
-    quote = ""
     item_start = True
+    skip_to = 0
     for i, ch in enumerate(value):
-        if quote:
-            if ch == quote:
-                quote = ""
+        if i < skip_to:
             continue
-        if ch in "'\"" and item_start:
-            quote = ch
+        if ch in '"\'' and item_start:
             item_start = False
+            # A quote opens a quoted item only when it closes properly, as in
+            # _scan_flow_items: '90s or 5" is ordinary text, not a string.
+            end = _flow_quote_end_in_list(value, i)
+            if end is not None:
+                skip_to = end
             continue
         if ch == "[":
             depth += 1
