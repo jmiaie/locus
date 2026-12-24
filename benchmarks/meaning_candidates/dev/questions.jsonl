@@ -1,0 +1,51 @@
+{"id": "hr-ord-1", "collection": "hr", "category": "ordinary", "query": "paid time off yearly grant", "relevant": ["paid_time_off.md"]}
+{"id": "hr-ord-2", "collection": "hr", "category": "ordinary", "query": "payroll bank details", "relevant": ["payroll.md"]}
+{"id": "hr-rew-1", "collection": "hr", "category": "reworded", "query": "how many vacation days do employees get", "relevant": ["paid_time_off.md"]}
+{"id": "hr-rew-2", "collection": "hr", "category": "reworded", "query": "time off after a family death", "relevant": ["bereavement.md"]}
+{"id": "hr-rew-3", "collection": "hr", "category": "reworded", "query": "can I work from home", "relevant": ["remote_days.md"]}
+{"id": "hr-rew-4", "collection": "hr", "category": "reworded", "query": "what should I wear to meet a customer", "relevant": ["dress.md"]}
+{"id": "hr-un-1", "collection": "hr", "category": "unanswerable", "query": "sabbatical stipend for doctoral study", "relevant": []}
+{"id": "hr-un-2", "collection": "hr", "category": "unanswerable", "query": "company car fuel card limit", "relevant": []}
+{"id": "hr-un-3", "collection": "hr", "category": "unanswerable", "query": "xyzzy plugh office", "relevant": []}
+{"id": "hr-un-4", "collection": "hr", "category": "unanswerable", "query": "parental leave duration in weeks", "relevant": []}
+{"id": "hr-un-5", "collection": "hr", "category": "unanswerable", "query": "stock option vesting schedule", "relevant": []}
+{"id": "ops-ord-1", "collection": "ops", "category": "ordinary", "query": "database snapshots 02:00", "relevant": ["backups.md"]}
+{"id": "ops-ord-2", "collection": "ops", "category": "ordinary", "query": "payment certificate expires", "relevant": ["certs.md"]}
+{"id": "ops-rew-1", "collection": "ops", "category": "reworded", "query": "how do I recover lost booking data", "relevant": ["restore.md"]}
+{"id": "ops-rew-2", "collection": "ops", "category": "reworded", "query": "undo the latest deployment", "relevant": ["rollback.md"]}
+{"id": "ops-rew-3", "collection": "ops", "category": "reworded", "query": "what is the wifi password location", "relevant": ["wifi.md"]}
+{"id": "ops-rew-4", "collection": "ops", "category": "reworded", "query": "who answers an urgent alert", "relevant": ["pager.md"]}
+{"id": "ops-un-1", "collection": "ops", "category": "unanswerable", "query": "kubernetes ingress timeout value", "relevant": []}
+{"id": "ops-un-2", "collection": "ops", "category": "unanswerable", "query": "office plant watering rota", "relevant": []}
+{"id": "ops-un-3", "collection": "ops", "category": "unanswerable", "query": "qwerty asdf zxcv", "relevant": []}
+{"id": "ops-un-4", "collection": "ops", "category": "unanswerable", "query": "printer toner supplier contract", "relevant": []}
+{"id": "ops-un-5", "collection": "ops", "category": "unanswerable", "query": "holiday party venue", "relevant": []}
+{"id": "he-ord-1", "collection": "health", "category": "ordinary", "query": "influenza vaccines weekday", "relevant": ["flu.md"]}
+{"id": "he-rew-1", "collection": "health", "category": "reworded", "query": "where can I get a flu jab", "relevant": ["flu.md"]}
+{"id": "he-rew-2", "collection": "health", "category": "reworded", "query": "how late can I cancel a clinic visit", "relevant": ["appointments.md"]}
+{"id": "he-un-1", "collection": "health", "category": "unanswerable", "query": "dental implant price list", "relevant": []}
+{"id": "he-un-2", "collection": "health", "category": "unanswerable", "query": "purple bicycle tax", "relevant": []}
+{"id": "he-un-3", "collection": "health", "category": "unanswerable", "query": "mri scanner maintenance contract", "relevant": []}
+{"id": "pa-ord-1", "collection": "passages", "category": "ordinary", "query": "yearly paid time off grant", "relevant": ["answers/time_away.md"]}
+{"id": "pa-ord-2", "collection": "passages", "category": "ordinary", "query": "staff wireless network Lumen-Staff", "relevant": ["answers/wireless.md"]}
+{"id": "pa-rew-1", "collection": "passages", "category": "reworded", "query": "how many vacation days are staff given", "relevant": ["answers/time_away.md"]}
+{"id": "pa-rew-2", "collection": "passages", "category": "reworded", "query": "name of the office wifi", "relevant": ["answers/wireless.md"]}
+{"id": "pa-rew-3", "collection": "passages", "category": "reworded", "query": "recover missing booking rows", "relevant": ["answers/restore.md"]}
+{"id": "pa-un-1", "collection": "passages", "category": "unanswerable", "query": "ceo home address", "relevant": []}
+{"id": "pa-un-2", "collection": "passages", "category": "unanswerable", "query": "recipe for sourdough starter", "relevant": []}
+{"id": "pa-un-3", "collection": "passages", "category": "unanswerable", "query": "nonsense token flurb", "relevant": []}
+{"id": "pa-un-4", "collection": "passages", "category": "unanswerable", "query": "pension contribution percent", "relevant": []}
+{"id": "pa-un-5", "collection": "passages", "category": "unanswerable", "query": "who won the 1998 world cup", "relevant": []}
+{"id": "pa-un-6", "collection": "passages", "category": "unanswerable", "query": "visa rules for antarctica", "relevant": []}
+{"id": "hr-rew-5", "collection": "hr", "category": "reworded", "query": "can I claim for new glasses", "relevant": ["glasses.md"]}
+{"id": "hr-rew-6", "collection": "hr", "category": "reworded", "query": "where should a guest leave their car", "relevant": ["parking.md"]}
+{"id": "hr-rew-7", "collection": "hr", "category": "reworded", "query": "who approves a customer agreement", "relevant": ["contracts.md"]}
+{"id": "ops-rew-5", "collection": "ops", "category": "reworded", "query": "when does a customer get a refund", "relevant": ["refunds.md"]}
+{"id": "ops-rew-6", "collection": "ops", "category": "reworded", "query": "how do I book a flight for work", "relevant": ["travel.md"]}
+{"id": "he-rew-3", "collection": "health", "category": "reworded", "query": "when can I get my eyes tested", "relevant": ["glasses_clinic.md"]}
+{"id": "hr-un-6", "collection": "hr", "category": "unanswerable", "query": "bicycle mileage rate", "relevant": []}
+{"id": "ops-un-6", "collection": "ops", "category": "unanswerable", "query": "coffee machine descaling schedule", "relevant": []}
+{"id": "he-un-4", "collection": "health", "category": "unanswerable", "query": "veterinary appointment for a dog", "relevant": []}
+{"id": "pa-un-7", "collection": "passages", "category": "unanswerable", "query": "how to bake rye bread", "relevant": []}
+{"id": "hr-ord-3", "collection": "hr", "category": "ordinary", "query": "visitor parking permit", "relevant": ["parking.md"]}
+{"id": "ops-ord-3", "collection": "ops", "category": "ordinary", "query": "booking cancelled money back", "relevant": ["refunds.md"]}
