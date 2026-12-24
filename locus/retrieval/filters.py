@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from typing import Any, Callable, Iterable, Mapping, Optional
 
-__all__ = ["MetadataFilter", "parse_tags", "split_tags", "display_tags", "frontmatter_get", "META_OPS"]
+__all__ = ["MetadataFilter", "match_tags", "parse_tags", "split_tags", "display_tags", "frontmatter_get", "META_OPS"]
 
 META_OPS = ("eq", "ne", "in", "nin", "gt", "gte", "lt", "lte", "contains", "exists")
 _KEYS = {"path", "exclude_path", "type", "tags", "tags_any", "date_from", "date_to", "as_of", "meta"}
@@ -65,22 +65,23 @@ def frontmatter_get(fm: Mapping[str, Any] | None, key: str, default: Any = None)
     return default
 
 
-def _unquote_tag(item: str) -> str:
-    t = str(item).strip()
-    if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
-        t = t[1:-1].strip()
-    return t.lstrip("#").strip()
 
 
-def _split_quoted_commas(text: str) -> list[str]:
+
+def _scan_comma_items(text: str) -> list[tuple[str, bool]]:
     """Split on commas that are not inside quotes.
 
+    Returns ``(item, quoted)`` pairs.  A quote opens a quoted item only at
+    the start of an item, so the apostrophe in ``don't`` is ordinary text.
     A quoted item keeps its quotes, so later steps can tell it is one tag
     even when it holds a space, a '#' or a comma.
     """
-    items: list[str] = []
+    items: list[tuple[str, bool]] = []
     buf: list[str] = []
+    quoted = False
     quote = ""
+    item_start = True
+    depth = 0
     i = 0
     while i < len(text):
         ch = text[i]
@@ -94,59 +95,283 @@ def _split_quoted_commas(text: str) -> list[str]:
                 quote = ""
             i += 1
             continue
-        if ch in '\'"':
-            quote = ch
-            buf.append(ch)
+        if item_start and ch.isspace():
             i += 1
             continue
-        if ch == ",":
-            items.append("".join(buf).strip())
+        if item_start and ch in '"\'':
+            quote = ch
+            quoted = True
+        item_start = False
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth = max(depth - 1, 0)
+        if ch == "," and depth == 0:
+            items.append(("".join(buf).strip(), quoted))
             buf = []
+            quoted = False
+            item_start = True
             i += 1
             continue
         buf.append(ch)
         i += 1
-    items.append("".join(buf).strip())
-    return [x for x in items if x]
+    items.append(("".join(buf).strip(), quoted))
+    return [(x, q) for x, q in items if x]
 
 
-def _strip_flow_comment(text: str) -> str:
-    """Drop a trailing comment after a stored inline list: [a, b] # note.
 
-    Older versions stored an inline list as written, comment included.  Only
-    a '#' that follows the closing ']' (outside quotes) and is preceded by
-    whitespace starts the comment.
+
+
+
+
+
+def _quoted_scalar(text: str) -> bool:
+    """True when *text* is one quoted scalar, "bar baz" or 'bar baz'."""
+    if len(text) < 2 or text[0] not in ("'", '"') or text[-1] != text[0]:
+        return False
+    inner = text[1:-1]
+    if text[0] == "'":
+        # In single quotes '' is one quote; any other ' ends the scalar.
+        return "'" not in inner.replace("''", "")
+    i = 0
+    while i < len(inner):
+        if inner[i] == chr(92):
+            i += 2
+            continue
+        if inner[i] == '"':
+            return False
+        i += 1
+    return True
+
+
+# One item of a tag value: (tag, kind).  kind is "plain", "quoted" (a quoted
+# item or quoted scalar, kept as one tag) or "hash" (written as a hash tag,
+# #foo).  A plain item is also matched by its space-separated words, as
+# older versions matched them; a quoted item is not.
+_Item = tuple[str, str]
+
+_HASH_RUN = re.compile(r"#[^\s#]+(?:\s+#[^\s#]+)*")
+
+
+def _unquote_item(item: str) -> str:
+    t = item.strip()
+    if len(t) >= 2 and t[0] == t[-1] and t[0] in "'\"":
+        t = t[1:-1].strip()
+    return t
+
+
+def _value_item(text: str, quoted: bool) -> list[_Item]:
+    """Read one item of a tag value (quotes still on a quoted item)."""
+    t = text.strip()
+    if not t:
+        return []
+    if quoted or _quoted_scalar(t):
+        inner = _unquote_item(t)
+        was_hash = inner.startswith("#")
+        if not inner:
+            return []
+        if _HASH_RUN.fullmatch(inner):
+            # A quoted run of hash tags, "#foo #bar", is those hash tags.
+            return [(w.lstrip("#"), "hash") for w in inner.split()]
+        inner = inner.lstrip("#").strip()
+        # Quoted "#foo bar": one tag "foo bar", also matched by its words,
+        # as 1.7.0 matched it.
+        return [(inner, "plain" if " " in inner and was_hash else "quoted")] if inner else []
+    if t.startswith("#") and len(t) > 1 and not t[1].isspace():
+        return [(t.lstrip("#").strip(), "hash")] if t.lstrip("#").strip() else []
+    return [(t, "plain")]
+
+
+def _stored_list_item(part: Any) -> list[_Item]:
+    """Read one item of a stored tag list.  The item is already one tag, so it
+    is not split again as raw text ("[draft]" and "[a, b]" stay whole).
+
+    Quoted items are stored with their quotes.
     """
-    if not text.startswith("["):
-        return text
+    if isinstance(part, (list, tuple, set)):
+        return _tag_items(part)
+    t = str(part).strip()
+    if not t:
+        return []
+    if _quoted_scalar(t):
+        return _value_item(t, True)
+    if t.startswith("#") and len(t) > 1 and not t[1].isspace():
+        words = t.split()
+        if len(words) > 1 and all(w.startswith("#") for w in words):
+            return [(w.lstrip("#"), "hash") for w in words if w.lstrip("#")]
+        inner = t.lstrip("#").strip()
+        return [(inner, "hash")] if inner else []
+    if t.startswith("[") and t.endswith("]"):
+        # "[draft]" or "[a, b]": one tag, as stored (a quoted "[a, b]" keeps
+        # its quotes and is read above).
+        return _legacy_items(t) if "," in t or " " in t[1:-1].strip() else [(t, "quoted")]
+    # An unquoted item is one tag, and is also matched by its words, as 1.7.0 did.
+    return [(t, "plain")]
+
+
+def _legacy_comment_at(text: str, i: int, depth: int, item_start: bool) -> bool:
+    """True when the '#' at *i* starts a comment in tags stored as raw text."""
+    if i > 0 and text[i - 1] not in " 	" and not (text[i - 1] == "]" and depth == 0):
+        return False
+    # A hash-style tag inside a list is not a comment.
+    return not (depth > 0 and item_start and i + 1 < len(text) and not text[i + 1].isspace())
+
+
+def _strip_legacy_comment(text: str) -> str:
+    """Drop a trailing comment from tags an older version stored as written.
+
+    Inline lists lose a comment after the list, with or without a space
+    ([a, b]#note).  Other comma-separated or hash-style values lose a comment
+    that starts with '#' after whitespace.  Plain scalars keep theirs, as the
+    frontmatter reader does.  Quotes open only at the start of an item.
+    """
     quote = ""
     depth = 0
+    item_start = True
     for i, ch in enumerate(text):
         if quote:
             if ch == quote:
                 quote = ""
             continue
-        if ch in '\'"':
-            quote = ch
+        if item_start and ch.isspace():
             continue
+        if ch in "'\"" and item_start:
+            quote = ch
+            item_start = False
+            continue
+        if ch == "#" and _legacy_comment_at(text, i, depth, item_start):
+            after_close = i > 0 and text[:i].rstrip().endswith("]") and text.startswith("[")
+            spaced = i + 1 >= len(text) or text[i + 1].isspace()
+            is_list = text.startswith("[") or "," in text[:i]
+            if after_close or (spaced and is_list):
+                return text[:i].rstrip()
         if ch == "[":
             depth += 1
+            item_start = True
         elif ch == "]":
-            depth -= 1
-            if depth == 0:
-                rest = text[i + 1:]
-                stripped = rest.lstrip()
-                if stripped.startswith("#") and stripped != rest:
-                    return text[: i + 1]
-                return text
+            depth = max(depth - 1, 0)
+            item_start = False
+        elif ch == ",":
+            item_start = True
+        elif not ch.isspace():
+            item_start = False
     return text
 
 
-def _quoted_scalar(text: str) -> bool:
-    """True when *text* is one quoted scalar, "bar baz" or 'bar baz'."""
-    if len(text) < 2 or text[0] not in '\'"' or text[-1] != text[0]:
-        return False
-    return text[0] not in text[1:-1]
+def _legacy_flow_whole(text: str) -> bool:
+    """True when *text* is one inline list and nothing after its closing ']'."""
+    depth = 0
+    quote = ""
+    item_start = True
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if item_start and ch.isspace():
+            continue
+        if ch in "'\"" and item_start:
+            quote = ch
+            item_start = False
+            continue
+        if ch == "[":
+            depth += 1
+            item_start = True
+        elif ch == "]":
+            depth -= 1
+            item_start = False
+            if depth == 0:
+                return text[i + 1:].strip() == ""
+        elif ch == ",":
+            item_start = True
+        elif not ch.isspace():
+            item_start = False
+    return False
+
+
+def _strip_quoted_comment(text: str) -> str:
+    """Drop a comment after a quoted scalar stored as written: "a b" # note -> "a b"."""
+    t = text.strip()
+    if len(t) < 2 or t[0] not in ("'", '"'):
+        return text
+    q = t[0]
+    i = 1
+    end = None
+    while i < len(t):
+        if q == '"' and t[i] == chr(92):
+            i += 2
+            continue
+        if t[i] == q:
+            if q == "'" and t[i + 1:i + 2] == "'":
+                i += 2
+                continue
+            end = i + 1
+            break
+        i += 1
+    if end is None or end >= len(t):
+        return text
+    rest = t[end:]
+    if rest.startswith("#") or (rest[0].isspace() and rest.lstrip().startswith("#")):
+        return t[:end]
+    return text
+
+
+def _legacy_items(text: str) -> list[_Item]:
+    """Read tags stored as raw text by an older version, or written as a
+    filter value."""
+    text = _strip_quoted_comment(text.strip()).strip()
+    if not text or text == "[]":
+        return []
+    if _quoted_scalar(text):
+        return _value_item(text, True)
+    text = _strip_legacy_comment(text)
+    if text.startswith("[") and text.endswith("]") and _legacy_flow_whole(text):
+        scanned = _scan_comma_items(text[1:-1])
+    elif text.startswith("[") and "," in text and "]" not in text:
+        # An inline list stored without its closing bracket: a list that is
+        # never closed, or a multi-line list, as older versions stored it
+        # (only the first line, for example "[ops,").  Read the items written.
+        scanned = _scan_comma_items(text[1:])
+    elif "," in text:
+        scanned = _scan_comma_items(text)
+    else:
+        out: list[_Item] = []
+        for w in text.split():
+            out.extend(_value_item(w, False))
+        return out
+    out = []
+    for item, quoted in scanned:
+        if not quoted and "#" in item:
+            # ``a, b #c`` is a comma list whose second item still carries a hash tag.
+            words = item.split()
+            if len(words) > 1:
+                for w in words:
+                    out.extend(_value_item(w, False))
+                continue
+        out.extend(_value_item(item, quoted))
+    return out
+
+
+def _tag_items(raw: Any) -> list[_Item]:
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        out: list[_Item] = []
+        for part in raw:
+            out.extend(_stored_list_item(part))
+        return out
+    return _legacy_items(str(raw))
+
+
+def _dedupe(tags: Iterable[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for tag in tags:
+        key = tag.lower()
+        if tag and key not in seen:
+            seen.add(key)
+            out.append(tag)
+    return out
 
 
 def split_tags(raw: Any) -> list[str]:
@@ -157,69 +382,7 @@ def split_tags(raw: Any) -> list[str]:
     ``curtain wall``), or hash / space-separated tags (``#a #b``). Duplicate
     tags (case-insensitive) are dropped.
     """
-    if raw is None or raw == "":
-        return []
-    if isinstance(raw, (list, tuple, set)):
-        out: list[str] = []
-        seen: set[str] = set()
-        for part in raw:
-            if isinstance(part, (list, tuple, set)):
-                items = split_tags(part)
-            elif isinstance(part, str) and _quoted_scalar(part.strip()):
-                # A quoted item is one tag, even with spaces.
-                tag = _unquote_tag(part)
-                items = [tag] if tag else []
-            elif isinstance(part, str) and (
-                "," in part or part.strip().startswith("[") or part.strip().startswith("#")
-            ):
-                # Filter values may arrive as one string ("x, y") inside a list.
-                items = split_tags(part)
-            else:
-                tag = _unquote_tag(part)
-                items = [tag] if tag else []
-            for tag in items:
-                key = tag.lower()
-                if key not in seen:
-                    seen.add(key)
-                    out.append(tag)
-        return out
-    text = str(raw).strip()
-    if not text or text == "[]":
-        return []
-    if _quoted_scalar(text):
-        # A quoted scalar is one tag: tags: "bar baz".
-        tag = _unquote_tag(text)
-        return [tag] if tag else []
-    text = _strip_flow_comment(text)
-    if text.startswith("[") and text.endswith("]"):
-        items = _split_quoted_commas(text[1:-1])
-    elif text.startswith("[") and "," in text and "]" not in text:
-        # An inline list stored without its closing bracket: a list that is
-        # never closed, or a multi-line list, as older versions stored it
-        # (only the first line, for example "[ops,").  Read the items written.
-        items = _split_quoted_commas(text[1:])
-    elif "," in text:
-        items = _split_quoted_commas(text)
-    else:
-        items = [p for p in re.split(r"\s+", text) if p]
-    out = []
-    seen = set()
-    expanded: list[str] = []
-    for item in items:
-        # ``a, b #c`` is a comma list whose second item still carries a hash tag.
-        if "#" in item and not item.startswith(("'", '"')):
-            expanded.extend(p for p in re.split(r"\s+", item) if p)
-        else:
-            expanded.append(item)
-    for item in expanded:
-        tag = _unquote_tag(item)
-        if not tag:
-            continue
-        key = tag.lower()
-        if key not in seen:
-            seen.add(key)
-            out.append(tag)
-    return out
+    return _dedupe(tag for tag, _ in _tag_items(raw))
 
 
 def display_tags(raw: Any) -> list[str]:
@@ -231,32 +394,126 @@ def display_tags(raw: Any) -> list[str]:
     """
     if isinstance(raw, (list, tuple)):
         out: list[str] = []
-        seen: set[str] = set()
         for part in raw:
             if isinstance(part, (list, tuple, set)):
-                items = display_tags(part)
+                out.extend(display_tags(part))
             else:
-                tag = _unquote_tag(part) if isinstance(part, str) else str(part).strip()
-                items = [tag] if tag else []
-            for tag in items:
-                if tag.lower() not in seen:
-                    seen.add(tag.lower())
-                    out.append(tag)
-        return out
+                t = str(part).strip()
+                if _quoted_scalar(t):
+                    t = _unquote_item(t)
+                out.append(t.lstrip("#").strip() if t.startswith("#") else t)
+        return _dedupe(out)
     return split_tags(raw)
 
 
-def parse_tags(raw: Any) -> set[str]:
-    """Frontmatter tags (``a, b`` / ``[a, b]`` / ``#a #b`` / list) -> lower-case set."""
+def _expand(items: list[_Item], keep_comma_whole: bool) -> set[str]:
     out: set[str] = set()
-    for t in split_tags(raw):
-        out.add(t.lower())
-        if "," in t:
+    for tag, kind in items:
+        low = tag.lower()
+        if "," in tag:
             # A quoted list item such as "a, b" is one tag, but a comma in a
             # filter value means "all of these tags" (--tag "a,b"), and older
-            # versions split such items on the comma.  Count the parts too, so
+            # versions split such items on the comma.  Count the parts, so
             # --tag "a, b" still finds the note.
-            out.update(x.strip().lower() for x in t.split(",") if x.strip())
+            parts = {x.strip().lower() for x in tag.split(",") if x.strip()}
+            if keep_comma_whole and kind == "quoted":
+                parts.add(low)
+            out.update(parts)
+        else:
+            out.add(low)
+        if " " in tag and (kind in ("plain", "hash") or (kind == "quoted" and "#" in tag)):
+            # A quoted item that holds a '#' ("a # b", "ops # bar") is also matched
+            # by its words, as 1.7.0 matched it.  A quoted item without '#' ("bar baz")
+            # stays one tag.
+            out.update(w.strip("'\"#").lower() for w in tag.split() if w.strip("'\"#"))
+        if kind != "quoted" and low.endswith("#") and low.strip("#"):
+            # 1.7.0 dropped '#' at the ends of a tag, so C# also matched c.
+            out.add(low.rstrip("#"))
+    out.discard("")
+    return out
+
+
+def _v170_tokens(text: str) -> set[str]:
+    """Tags as 1.7.0 read them: split on commas and whitespace, quotes, '#'
+    and outer brackets removed.  Used for matching only, so a note indexed by
+    1.7.0 still matches every tag filter that found it there."""
+    items = re.split(r"[,\s]+", text.strip().strip("[]"))
+    return {t.strip().strip("'\"#").lower() for t in items if t.strip().strip("'\"#")}
+
+
+def parse_tags(raw: Any) -> set[str]:
+    """Frontmatter tags (``a, b`` / ``[a, b]`` / ``#a #b`` / list) -> lower-case set.
+
+    """
+    return _expand(_tag_items(raw), keep_comma_whole=True)
+
+
+def match_tags(raw: Any) -> set[str]:
+    """Tags a stored value matches in tag filters (parse_tags plus 1.7.0 compatibility)."""
+    out = parse_tags(raw)
+    if isinstance(raw, str):
+        text = _strip_quoted_comment(raw.strip()).strip()
+        if text and not _quoted_scalar(text):
+            # Drop a trailing comment from list-like raw text first, so a
+            # comment word is not a tag; then add what 1.7.0 read.
+            out |= _v170_tokens(_strip_legacy_comment(text))
+    return out
+
+
+def _wrapped_in_quotes(text: str) -> bool:
+    """True when *text* starts and ends with the same quote character.
+
+    A filter value such as "'don't'" is read as the quoted tag don't, even
+    though the apostrophe inside makes it invalid YAML.
+    """
+    return len(text) >= 2 and text[0] in ("'", '"') and text[-1] == text[0]
+
+
+def _filter_items(value: Any) -> list[_Item]:
+    """Items of a tag filter value.  Filter values arrive as a list of the
+    values given on the command line; each is read as written, so a value
+    with spaces ("bar baz") is one tag, and a comma separates tags."""
+    if value is None or value == "":
+        return []
+    parts = list(value) if isinstance(value, (list, tuple, set)) else [value]
+    out: list[_Item] = []
+    for part in parts:
+        if isinstance(part, (list, tuple, set)):
+            out.extend(_filter_items(part))
+            continue
+        t = str(part).strip()
+        if not t:
+            continue
+        if _wrapped_in_quotes(t) and "," not in t:
+            out.extend(_value_item(t, True))
+            continue
+        if t.startswith("[") and t.endswith("]"):
+            # "[draft]", "[a, b]": one tag, as a stored quoted item keeps it.
+            out.append((t, "quoted"))
+            continue
+        if "," in t and not _quoted_scalar(t):
+            for item, quoted in _scan_comma_items(t.strip("[]") if t.startswith("[") and t.endswith("]") else t):
+                out.extend(_value_item(item, quoted))
+            continue
+        out.extend(_value_item(t, False))
+    return out
+
+
+def parse_filter_tags(value: Any) -> set[str]:
+    """Tags a filter value asks for.
+
+    A value with spaces is one tag, so --tag "bar baz" asks for the tag
+    "bar baz".  A note whose tags are the separate words "bar" and "baz"
+    still matches, because its tag set also holds the joined words.
+    """
+    out: set[str] = set()
+    for tag, kind in _filter_items(value):
+        low = tag.lower()
+        if "," in tag and not (tag.startswith("[") and tag.endswith("]")):
+            out.update(x.strip().lower() for x in tag.split(",") if x.strip())
+        else:
+            out.add(low)
+    out.discard("")
     return out
 
 
@@ -364,8 +621,8 @@ class MetadataFilter:
             path=_tuple(value.get("path")),
             exclude_path=_tuple(value.get("exclude_path")),
             doc_type=tuple(t.lower() for t in _tuple(value.get("type", value.get("doc_type")))),
-            tags=tuple(sorted(parse_tags(list(_tuple(value.get("tags")))))),
-            tags_any=tuple(sorted(parse_tags(list(_tuple(value.get("tags_any")))))),
+            tags=tuple(sorted(parse_filter_tags(value.get("tags")))),
+            tags_any=tuple(sorted(parse_filter_tags(value.get("tags_any")))),
             meta=tuple(sorted((str(k), json.dumps(v, sort_keys=True)) for k, v in meta.items())),
             **dates,
         )
@@ -413,7 +670,7 @@ class MetadataFilter:
         if self.doc_type and str(frontmatter_get(fm, "type", "")).strip().lower() not in self.doc_type:
             return False
         if self.tags or self.tags_any:
-            have = parse_tags(frontmatter_get(fm, "tags"))
+            have = match_tags(frontmatter_get(fm, "tags"))
             if self.tags and not set(self.tags) <= have:
                 return False
             if self.tags_any and not (set(self.tags_any) & have):
