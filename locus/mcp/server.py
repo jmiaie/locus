@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..core import LocusEngine, __version__, expand_home, result_metadata
-from ..hints import EMPTY_STORE_MCP, EMPTY_STORE_READ_ONLY, index_hint, report_score, store_is_empty
+from ..hints import index_hint, no_result_hint, report_score
 from .tools import (
     CORE_TOOLS,
     PROFILE_ENV,
@@ -446,8 +446,8 @@ def _call_tool(
                     for c in chunks
                 ],
             }
-            if not chunks and store_is_empty(engine):
-                out["hint"] = EMPTY_STORE_READ_ONLY if read_only else EMPTY_STORE_MCP
+            if not chunks and (hint := no_result_hint(engine, arguments["query"], read_only=read_only)):
+                out["hint"] = hint
             return out
 
         if name == "locus_retrieve_read":
@@ -495,8 +495,8 @@ def _call_tool(
             out = result.to_dict()
             for row in out["results"]:
                 row["content"] = row["content"][:600]
-            if not out["results"] and store_is_empty(engine):
-                out["hint"] = EMPTY_STORE_READ_ONLY if read_only else EMPTY_STORE_MCP
+            if not out["results"] and (hint := no_result_hint(engine, arguments["query"], read_only=read_only)):
+                out["hint"] = hint
             return out
 
         if name == "locus_explain":

@@ -23,6 +23,16 @@ EMPTY_STORE_CLI = "The store is empty; run: locus index <folder>"
 EMPTY_STORE_MCP = "store is empty, call locus_index first"
 EMPTY_STORE_READ_ONLY = "store is empty, and this server is read-only: build it from a shell with locus index <folder>"
 NO_MATCH_CLI = "Try fewer or different words."
+NO_MATCH_MCP = (
+    "no match: no indexed text contains any of the query's words. Locus matches words, not "
+    "meaning. Search once more with other words the notes may use for the same thing (synonyms, "
+    "everyday and technical names); one matching word is enough. If that finds nothing too, the "
+    "notes probably do not cover it."
+)
+NO_MATCH_FILTERED_MCP = (
+    "no match: indexed text contains words of the query, but the filters, as_of or toc you "
+    "passed removed every hit. Retry without them, or widen them."
+)
 
 _SCAN_LIMIT = 20000
 
@@ -132,8 +142,21 @@ def index_hint(engine, path: str | Path, pattern: str | None, result: dict, *,
 
 
 # ---------------------------------------------------------------------------
-# Retrieve: empty store
+# Retrieve: no results
 # ---------------------------------------------------------------------------
 
 def store_is_empty(engine) -> bool:
     return engine.corpus.doc_count() == 0
+
+
+def no_result_hint(engine, query: str, *, read_only: bool = False) -> str | None:
+    """What an MCP client should do next after a search that returned nothing.
+
+    None when *query* holds no searchable word: there is nothing to reword.
+    """
+    if store_is_empty(engine):
+        return EMPTY_STORE_READ_ONLY if read_only else EMPTY_STORE_MCP
+    terms = engine.corpus.analyze(query)
+    if not terms:
+        return None
+    return NO_MATCH_FILTERED_MCP if engine.corpus.search_bm25(terms, limit=1) else NO_MATCH_MCP
