@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from locus.core import LocusEngine
-from locus.hints import format_score, report_score, zero_match_hint
+from locus.hints import (
+    NO_MATCH_FILTERED_MCP,
+    NO_MATCH_MCP,
+    format_score,
+    report_score,
+    zero_match_hint,
+)
 from locus.mcp.server import _call_tool
 
 
@@ -123,15 +129,49 @@ def test_mcp_retrieve_empty_store_hint(tmp_path):
     assert out["hint"] == "store is empty, call locus_index first"
 
 
-def test_mcp_retrieve_non_empty_store_has_no_hint(tmp_path):
+def _pump_engine(tmp_path):
     eng = LocusEngine(store_path=tmp_path / "s")
-    src = _notes(tmp_path / "md", {f"n{i}.md": f"# Note {i}\n\nThe pump station report {i}." for i in range(3)})
-    eng.index(src)
-    for query in ("pump", "zebraxylophone"):
-        out = _call_tool("locus_retrieve", {"query": query, "track": False}, engine=eng)
-        assert "hint" not in out
-        out = _call_tool("locus_retrieve_read", {"query": query}, engine=eng)
-        assert "hint" not in out
+    eng.index(_notes(tmp_path / "md", {f"n{i}.md": f"# Note {i}\n\nThe pump station report {i}." for i in range(3)}))
+    return eng
+
+
+def test_mcp_retrieve_with_hits_has_no_hint(tmp_path):
+    eng = _pump_engine(tmp_path)
+    for tool in ("locus_retrieve", "locus_retrieve_read"):
+        out = _call_tool(tool, {"query": "pump zebraxylophone", "track": False}, engine=eng)
+        assert out["results"] and "hint" not in out
+
+
+def test_mcp_no_match_hint_says_to_reword(tmp_path):
+    eng = _pump_engine(tmp_path)
+    for tool in ("locus_retrieve", "locus_retrieve_read"):
+        out = _call_tool(tool, {"query": "zebraxylophone", "track": False}, engine=eng)
+        assert out["results"] == [] and out["hint"] == NO_MATCH_MCP
+    assert "empty" not in NO_MATCH_MCP
+
+
+def test_mcp_no_match_hint_blames_filters_only_when_they_removed_hits(tmp_path):
+    eng = _pump_engine(tmp_path)
+    args = {"filters": {"tags": ["nosuchtag"]}, "track": False}
+    out = _call_tool("locus_retrieve", {"query": "pump", **args}, engine=eng)
+    assert out["results"] == [] and out["hint"] == NO_MATCH_FILTERED_MCP
+    out = _call_tool("locus_retrieve", {"query": "zebraxylophone", **args}, engine=eng)
+    assert out["results"] == [] and out["hint"] == NO_MATCH_MCP
+
+
+def test_mcp_query_without_words_has_no_hint(tmp_path):
+    out = _call_tool("locus_retrieve", {"query": "?!", "track": False}, engine=_pump_engine(tmp_path))
+    assert out["results"] == [] and "hint" not in out
+
+
+@pytest.mark.parametrize("backend,analyzer", [("fts5", "plain"), ("fts5", "porter"), ("legacy", "porter")])
+def test_mcp_filter_hint_uses_the_index_terms(tmp_path, monkeypatch, backend, analyzer):
+    monkeypatch.setenv("LOCUS_INDEX_BACKEND", backend)
+    monkeypatch.setenv("LOCUS_ANALYZER", analyzer)
+    eng = _pump_engine(tmp_path)
+    out = _call_tool("locus_retrieve", {"query": "stations" if analyzer == "porter" else "station",
+                                        "filters": {"tags": ["nosuchtag"]}, "track": False}, engine=eng)
+    assert out["hint"] == NO_MATCH_FILTERED_MCP
 
 
 # --- scores -------------------------------------------------------------------
