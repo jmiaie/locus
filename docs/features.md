@@ -43,6 +43,7 @@ Every feature, with its options and measured effect, plus the cluster, the OMPA 
 - **Contradiction detection** - surfaces same-predicate triples with different objects and overlapping validity windows
 - **BFS traversal** - `kg.traverse("Alice", max_depth=2)` returns the full entity subgraph
 - **Pattern matching** - `kg.match("*", "works_at", "Acme")` finds everyone at Acme; `*` is a wildcard
+- **KG viewer** - `locus kg-view` draws the graph as one offline page; see [See the graph](#see-the-graph)
 - **KG export** - GraphML (Gephi/Cytoscape), JSONL (scripting), DOT (Graphviz)
 
 ### Explainability
@@ -283,6 +284,27 @@ Locus Doctor
 
 Result: 5 pass  1 warn  0 fail
 ```
+
+## See the graph
+
+```bash
+locus kg-view                     # the whole graph
+locus kg-view Leo Brandt          # start at one entity
+locus kg-view --out ../graph.html # write it somewhere else
+```
+
+The command writes one HTML page, `.locus/kg-view.html`, and opens it in your browser. `--no-open` skips that, and so do SSH sessions and computers without a desktop. The address is printed either way.
+
+![The graph page: entities as dots, labelled arrows for facts, and the chosen entity's facts beside them](https://raw.githubusercontent.com/jmiaie/locus/main/docs/assets/kg-view.png)
+
+- **Pick an entity** in the picture or in the list to see its facts, their dates and the notes they came from. Then *1 step around* and *2 steps around* draw only its surroundings.
+- **Facts true on** chooses the day. Solid lines are true on that day. Tick *Also show ended and future facts* to add ended ones (dashed) and ones that have not started (dotted). Without dated facts these controls are hidden.
+- **Move around** by dragging, and zoom with the wheel, a pinch or the buttons. Zooming in makes room for more labels. With the keyboard, focus the picture and use the arrow keys, `+`, `-` and `0`. The list beside it gives the facts of any entity as text.
+- **Large graphs** open with 150 entities: the best connected one, then its best connected neighbours, and so on. *Show more* goes up to 600, and the search box finds any of the others.
+
+The page is a copy of the graph from when you ran the command: run it again for newer facts. It works offline and contacts nothing. It does hold facts from your notes, so share it with the same care. `locus forget` and `locus sync` delete the page in the store, because it may show facts they remove. A page saved elsewhere with `--out` is yours to delete. Keep it out of your notes folder, because Locus indexes HTML files too.
+
+If your browser cannot open the file (browsers installed as a Linux snap cannot read hidden folders such as `.locus`), use `--out` with a normal folder.
 
 ## KG Export & Visualization
 

@@ -41,6 +41,33 @@ def _no_results(engine) -> str:
     return f"No results. {NO_MATCH_CLI}"
 
 
+def _kg_view(args) -> int:
+    from .core import LocusEngine, ReadOnlyStoreError
+    from .kg_view import PAGE_NAME, KGViewError, build_page, open_page, write_page
+    try:
+        engine = LocusEngine(store_path=args.store, read_only=True)
+        facts = [(t.subject, t.predicate, t.object, t.valid_from, t.valid_to, t.source)
+                 for t in engine.kg._all_triples()]
+        if not facts:
+            raise KGViewError(
+                "The graph has no facts yet. Indexing finds them in [[links]], #tags and sentences such as "
+                "'Ana Ruiz leads the Atlas team'. To add one yourself: "
+                'locus add-fact "Ana Ruiz" leads "Atlas team" (with the same --store)')
+        store = engine.store_path.resolve()
+        title = store.parent.name if store.name == ".locus" else store.name
+        focus = engine.resolver.resolve(" ".join(args.entity)) if args.entity else None
+        page = build_page(facts, title=title or "Locus", command="locus kg-view", focus=focus)
+        path = write_page(args.out or store / PAGE_NAME, page).resolve()
+    except (KGViewError, ReadOnlyStoreError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    opened = not args.no_open and open_page(path)
+    print(json.dumps({"page": str(path), "opened": opened}, indent=2))
+    if not opened:
+        print(f"hint: open it in any browser: {path.as_uri()}", file=sys.stderr)
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="locus",
@@ -327,6 +354,12 @@ def main() -> None:
     p_export.add_argument("path", help="Output file path")
     p_export.add_argument("--format", choices=["graphml", "jsonl", "dot"], default=None)
 
+    p_view = sub.add_parser("kg-view", help="See the KG as a picture: one offline page in your browser")
+    p_view.add_argument("entity", nargs="*", help="Start at this entity (default: the whole graph)")
+    p_view.add_argument("--out", default=None, metavar="PATH",
+                        help="Where to write the page (default: kg-view.html in the store)")
+    p_view.add_argument("--no-open", action="store_true", help="Write the page without opening a browser")
+
     p_traverse = sub.add_parser("kg-traverse", help="BFS traversal from an entity")
     p_traverse.add_argument("start")
     p_traverse.add_argument("--depth", type=int, default=2)
@@ -397,6 +430,9 @@ def main() -> None:
     if args.cmd == "demo":
         from .demo import DEFAULT_DIR, run_cli
         sys.exit(run_cli(args.dir or DEFAULT_DIR, reset=args.reset))
+
+    if args.cmd == "kg-view":
+        sys.exit(_kg_view(args))
 
     from .core import LocusEngine
     chunking = None

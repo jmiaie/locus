@@ -246,7 +246,7 @@ Layer diagram, the retrieval pipeline, analyzers and re-rank weights: [docs/arch
 ## Features
 
 - **Explanations.** `engine.explain(chunk_id, query=...)` returns the matched terms, linked entities and a plain-English narrative for any result.
-- **Temporal knowledge graph.** Triples are extracted from prose during indexing. Query facts as of a date, traverse, pattern-match and find contradictions.
+- **Temporal knowledge graph.** Triples are extracted from prose during indexing. Query facts as of a date, traverse, pattern-match and find contradictions. `locus kg-view` [draws it](https://github.com/jmiaie/locus/blob/main/docs/features.md#see-the-graph) as one offline page in your browser.
 - **Metadata filters.** Restrict results by path, frontmatter type, tags, date range or any frontmatter field. Filters never change scores.
 - **Incremental, deterministic indexing.** Unchanged files are skipped, changed files are replaced in place, and symlinks are not followed by default. Markdown, text, reStructuredText, AsciiDoc, HTML and common code and config files are indexed by default.
 - **Opt-in ranking extras, each measured.** Hybrid re-rank, RM3 query expansion, parent-child retrieval, a cross-encoder reranker, a dense re-rank (with or without PyTorch), date-aware ranking, LLM query rewriting and structure-aware retrieval. All are off by default.

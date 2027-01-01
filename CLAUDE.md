@@ -81,5 +81,6 @@ Extras:     LocusWatcher · LocusEval · OMPABridge · LocusDoctor · KGExporter
 | `locus/eval.py` | `LocusEval` — Recall@K, MRR benchmark |
 | `locus/doctor.py` | `LocusDoctor` — health diagnostics |
 | `locus/export.py` | `KGExporter` — GraphML, JSONL, DOT |
+| `locus/kg_view.py`, `locus/kg_view.html` | `locus kg-view`: the KG as one offline page. The same two files ship in OMPA; change both |
 | `locus/watcher.py` | `LocusWatcher` — polling file watcher |
 | `tests/test_locus.py` | Main test suite (see `pytest tests/ -q` for the current count) |
