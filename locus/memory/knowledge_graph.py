@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Optional, TYPE_CHECKING
 
 from .._sqlite import add_column, connect
+from ..kg_view import remove_page
 
 if TYPE_CHECKING:
     from .entity_resolver import EntityResolver
@@ -333,12 +334,14 @@ class TemporalKG:
         return len(rows)
 
     def remove_extracted(self, source: str) -> int:
-        """Delete triples auto-extracted from *source* (manual facts are kept)."""
+        """Delete triples auto-extracted from *source* (manual facts are kept),
+        and the ``kg-view`` page that may show them."""
         with self._conn() as conn:
             cur = conn.execute(
                 "DELETE FROM triples WHERE source = ? AND extracted = 1", (source,)
             )
-            return cur.rowcount
+        remove_page(Path(self.db_path).parent)
+        return cur.rowcount
 
     def populate_from_file(
         self,

@@ -28,7 +28,8 @@ locus/
 ├── watcher.py      # LocusWatcher
 ├── eval.py         # LocusEval (Recall@K, MRR)
 ├── doctor.py       # LocusDoctor (health checks)
-└── export.py       # KGExporter (GraphML, JSONL, DOT)
+├── export.py       # KGExporter (GraphML, JSONL, DOT)
+└── kg_view.py      # `locus kg-view` page (with kg_view.html; same files in OMPA)
 ```
 
 ## Code Style
