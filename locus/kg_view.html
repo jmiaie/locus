@@ -1142,15 +1142,17 @@ const start = () => {
        The selected one always has its name, and one that a quarter of the picture is linked to nearly always.
        Words on the lines come last, when nearly every name has found its place. */
     const first = state.focus === null ? new Set() : new Set([state.focus, ...(around.get(state.focus) ?? [])]);
-    const calm = world || inFolder() ? 0 : core.air(dots.size), close = Math.min(calm, core.air(first.size));
-    const ties = (id) => calm ? around.get(id)?.size ?? 0 : 0;
-    const order = [...dots.keys()].sort((a, b) => (b === state.focus) - (a === state.focus) || first.has(b) - first.has(a) || ties(b) - ties(a));
+    const spots = [...pos.values()], far = (k) => Math.max(...spots.map((p) => p[k])) - Math.min(...spots.map((p) => p[k]));
+    // The distance shrinks again once the dots have plenty of room, so that no name is out of reach.
+    const calm = world || inFolder() || !spots.length ? 0 : core.air(dots.size) * Math.min(1, 30000 * dots.size / Math.max(far("x") * far("y"), 1)), close = Math.min(calm, core.air(first.size));
     const ways = new Map([...dots.keys()].map((id) => [id, []]));
     for (const { e: { a, b } } of wires) {
       const A = pos.get(a), B = pos.get(b), len = Math.hypot(B.x - A.x, B.y - A.y) || 1, ux = (B.x - A.x) / len, uy = (B.y - A.y) / len;
       ways.get(a).push([ux, uy]);
       ways.get(b).push([-ux, -uy]);
     }
+    const ties = (id) => calm ? ways.get(id).length : 0;
+    const order = [...dots.keys()].sort((a, b) => (b === state.focus) - (a === state.focus) || first.has(b) - first.has(a) || ties(b) - ties(a));
     let hidden = 0;
     for (const id of order) {
       const { g, r } = dots.get(id), q = pos.get(id);
@@ -1162,7 +1164,11 @@ const start = () => {
       // A group's name goes on the circle, where nothing else can be, if it is not much wider.
       if (dots.get(id).wide) { const on = w - 6 <= 2 * r + 26 * scale; sides.unshift({ tx: 0, ty: 4, free: on, skip: !on }); }
       const at = (s) => box(q.x + s.tx, q.y + s.ty - 4, w, 15), must = id === state.focus || (calm && ties(id) >= dots.size / 4);
-      const side = sides.find((s) => s.free) ?? sides.find((s) => !s.skip && pack.fits(at(s), first.has(id) ? close : calm)) ?? (must ? sides.find((s) => pack.fits(at(s), 0, true)) : undefined);
+      let side = sides.find((s) => s.free) ?? sides.find((s) => !s.skip && pack.fits(at(s), first.has(id) ? close : calm));
+      if (!side && must) {
+        side = sides.find((s) => !s.skip && pack.fits(at(s), 0, true));
+        if (side) $("nodes").append(g); // above the dots it covers
+      }
       if (side?.free) pack.add(box(q.x, q.y, w, 15));
       g.classList.toggle("off", !side);
       g.classList.toggle("on", !!side?.free);

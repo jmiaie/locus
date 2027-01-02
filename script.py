@@ -1,10 +1,6 @@
 pg = go("locus-company-new"); ball(pg, "Team 0")
 pg.locator("#panel").get_by_role("button", name="Person 08", exact=True).click(); info(pg, "picked"); shot(pg, "locus-pick")
-pg = go("locus-company-new"); ball(pg, "Team 0"); pg.wait_for_timeout(500); pg.locator(".node.off .dot").nth(20).hover(); shot(pg, "locus-hover")
 pg = go("locus-company-new", 390, 844, touch=True); pg.locator("#panel").get_by_role("button", name="Team 0, group").click(); info(pg, "phone"); pg.evaluate("scrollTo(0,0)"); shot(pg, "locus-phone")
-pg = go("ompa-one-new", 390, 844, touch=True); layer(pg, "Folders"); shot(pg, "ompa-one-phone"); ball(pg, "notes"); pg.evaluate("scrollTo(0,0)"); info(pg, "inside phone"); shot(pg, "ompa-one-phone-inside")
-pg = go("filed-big-new"); pg.locator("#scope").select_option("0"); info(pg, "150 singles"); shot(pg, "singles"); pg.locator("#more").click(); pg.locator("#more").click(); info(pg, "600 singles")
-print("INFO label ms", pg.evaluate("(() => { const t = performance.now(); for (let i = 0; i < 10; i++) document.getElementById('in').click(); return (performance.now() - t) / 10; })()"))
-pg = go("filed-big-old"); pg.locator("#scope").select_option("0"); pg.locator("#more").click(); pg.locator("#more").click(); info(pg, "600 old")
-print("INFO label ms old", pg.evaluate("(() => { const t = performance.now(); for (let i = 0; i < 10; i++) document.getElementById('in').click(); return (performance.now() - t) / 10; })()"))
-pg = go("ompa-many-new"); pg.emulate_media(forced_colors="active"); layer(pg, "Folders"); shot(pg, "forced")
+for w in ("old", "new"):
+    pg = go("filed-big-" + w); pg.locator("#scope").select_option("0"); info(pg, "150 singles " + w); shot(pg, "singles-" + w)
+pg = go("locus-company-new"); ball(pg, "Team 0"); pg.get_by_role("button", name="Zoom in").click(); pg.get_by_role("button", name="Zoom in").click(); info(pg, "zoom2"); shot(pg, "locus-zoom2-1280")
