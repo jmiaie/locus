@@ -1,10 +1,10 @@
+pg = go("locus-company-new"); ball(pg, "Team 0"); info(pg, "1280"); shot(pg, "locus-1280")
+pg.locator("#panel").get_by_role("button", name="Team 0", exact=True).click(); info(pg, "hub picked"); shot(pg, "locus-hub")
+pg.locator("#panel").get_by_role("button", name="Person 08", exact=True).click(); info(pg, "picked"); shot(pg, "locus-pick")
+pg = go("locus-company-new", 390, 844, touch=True); pg.locator("#panel").get_by_role("button", name="Team 0, group").click(); info(pg, "phone"); pg.evaluate("scrollTo(0,0)"); shot(pg, "locus-phone")
+pg = go("ompa-many-new", 390, 844, scheme="dark", touch=True); layer(pg, "Folders"); shot(pg, "ompa-many-phone"); pg.locator("#panel").get_by_role("button", name="work, folder").click(); pg.evaluate("scrollTo(0,0)"); shot(pg, "ompa-many-phone-work")
 for w in ("old", "new"):
-    pg = go(f"locus-company-{w}", 1920, 1080); ball(pg, "Team 0"); info(pg, w); shot(pg, f"locus-{w}")
-for k in range(3):
-    pg.get_by_role("button", name="Zoom in").click(); info(pg, f"zoom {k + 1}")
-    if k == 1: shot(pg, "locus-new-zoom2")
-for w in ("old", "new"):
-    pg = go(f"ompa-one-{w}"); info(pg, w); layer(pg, "Folders"); info(pg, w + " folders"); shot(pg, f"ompa-one-{w}")
-ball(pg, "notes"); info(pg, "inside"); shot(pg, "ompa-one-new-inside")
-for w in ("old", "new"):
-    pg = go(f"ompa-many-{w}"); layer(pg, "Folders"); shot(pg, f"ompa-many-{w}")
+    pg = go(f"filed-40-{w}"); layer(pg, "Folders"); info(pg, w); shot(pg, f"filed-40-{w}")
+pg = go("filed-big-old"); layer(pg, "Folders"); pg = go("filed-big-new"); layer(pg, "Folders"); shot(pg, "filed-big-new"); layer(pg, "Default"); layer(pg, "Folders")
+pg = go("filed-big-new", slow=6); layer(pg, "Folders")
+pg = go("sample-old"); info(pg, "sample old"); pg = go("sample-new"); info(pg, "sample new")

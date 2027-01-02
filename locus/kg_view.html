@@ -123,7 +123,7 @@ svg text { fill: var(--text); font: 13px system-ui, sans-serif; text-anchor: mid
 <div class="zoom"><button type="button" id="in" aria-label="Zoom in">+</button><button type="button" id="out" aria-label="Zoom out">&minus;</button><button type="button" id="fit">Fit</button></div>
 <div id="top"><nav id="crumbs" aria-label="Place on the map"><ol></ol></nav><div id="hue" class="soft tinted" hidden><span id="huetext"></span> <button type="button" id="rehue">Color these groups instead</button></div><div id="note" class="soft"><span id="notetext"></span> <button type="button" id="more">Show more</button></div></div>
 <div id="keys" class="soft">Arrow keys move, + and &minus; zoom, 0 fits, Escape goes back</div>
-<div id="legend" class="soft"><div id="mapkey">Circle: a <span class="kind">group</span>. Press it to go inside.<span class="roomy"> Specks: its entities, or a sample.</span><span id="keyhue" class="tinted"></span><span id="keyhub"><br>Dot: an entity that links most of the groups.</span><span id="keyleft"><br>Ring: the <span class="kind">group</span> you just left.</span><span id="keyline" class="roomy"><br>Line: facts between two<span id="strong">, the strongest few of each<span class="hover">. Point at a circle for all of its lines</span></span>.</span><span id="hint"> Zoom in for more names.</span></div><div id="hintkey" hidden>Zoom in for more names<span class="hover">, or point at a dot</span>.</div><div id="datekey"><svg><path class="key" d="M1 4H33"/></svg> <span id="keynow"></span><br><svg><path class="key ended" d="M1 4H33"/></svg> ended<br><svg><path class="key future" d="M1 4H33"/></svg> not started yet</div></div>
+<div id="legend" class="soft"><div id="mapkey">Circle: a <span class="kind">group</span>. Press it to go inside.<span class="roomy"> Specks: its entities, or a sample.</span><span id="keyhue" class="tinted"></span><span id="keyhub"><br>Dot: an entity that links most of the groups.</span><span id="keyleft"><br>Ring: the <span class="kind">group</span> you just left.</span><span id="keyline" class="roomy"><br>Line: facts between two<span id="strong">, the strongest few of each<span class="hover">. Point at a circle for all of its lines</span></span>.</span><span id="hint"> Zoom in for more names.</span></div><div id="hintkey" hidden>Zoom in for more names<span id="hintrel"> and relations</span><span class="hover">, or point at a dot</span>.</div><div id="datekey"><svg><path class="key" d="M1 4H33"/></svg> <span id="keynow"></span><br><svg><path class="key ended" d="M1 4H33"/></svg> ended<br><svg><path class="key future" d="M1 4H33"/></svg> not started yet</div></div>
 </div>
 <aside aria-label="Entities and facts">
 <label for="find">Find an entity</label>
@@ -638,11 +638,11 @@ const core = (() => {
   };
 
   /* Keeps each label only where it covers nothing already placed. ``air``, from 0 to 1, also keeps it
-     away from the other labels, by up to 24 pixels to the sides and 22 above and below. */
+     away from the other labels, by up to 30 pixels to the sides and 28 above and below. */
   const packer = () => {
     const boxes = [], labels = [];
     const free = (b, from, x, y) => from.every((c) => b.x1 + x <= c.x0 || b.x0 - x >= c.x1 || b.y1 + y <= c.y0 || b.y0 - y >= c.y1);
-    return { add: (b) => boxes.push(b), fits: (b, air = 0) => free(b, boxes, 0, 0) && free(b, labels, 24 * air, 22 * air) && !!labels.push(b) };
+    return { add: (b) => boxes.push(b), fits: (b, air = 0) => free(b, boxes, 0, 0) && free(b, labels, 30 * air, 28 * air) && !!labels.push(b) };
   };
   /* How much air the names need: none for 30 entities or fewer, all of it from 90 on. */
   const air = (many) => Math.min(Math.max((many - 30) / 60, 0), 1);
@@ -1168,6 +1168,7 @@ const start = () => {
     }
     $("hint").hidden = !hidden;
     $("hintkey").hidden = !!world || !hidden;
+    $("hintrel").hidden = !calm;
     legend();
     call(null);
     const room = !calm || hidden <= dots.size / 10, named = (id) => !calm || !dots.get(id).g.classList.contains("off");
@@ -1409,7 +1410,7 @@ const start = () => {
         const note = count(n, "fact", "facts");
         return typeof to === "number" ? el("li", {}, nameButton(to), el("span", { className: "soft", textContent: ` ${note}` })) : groupRow(to, `(${kind()}) ${note}`);
       }, 20)) : []),
-      ...part(g.parts ? "Most connected" : "Entities", entities),
+      ...part(g.parts && !folder ? "Most connected" : "Entities", entities),
     ].filter(Boolean));
     return `${name}: ${says}`;
   };
