@@ -21,7 +21,7 @@ locus [--store PATH] COMMAND [args]
 | `query-entity <name>` | KG entity facts; `--as-of` |
 | `add-alias A B` | Register alias A → canonical B |
 | `contradictions [entity]` | Find conflicting KG triples |
-| `kg-view [entity]` | See the KG as a picture: writes one offline HTML page and opens it; `--out PATH --no-open`. See [See the graph](features.md#see-the-graph) |
+| `kg-view [entity]` | See the KG as a picture: writes one offline HTML page and opens it; `--out PATH --notes PATH --no-open`. See [See the graph](features.md#see-the-graph) |
 | `kg-traverse <start>` | BFS traversal; `--depth 2 --direction out` |
 | `kg-match` | Pattern match; `--subject --predicate --obj --as-of` |
 | `forget <doc_path>` | Remove document from corpus |

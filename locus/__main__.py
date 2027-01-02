@@ -41,8 +41,29 @@ def _no_results(engine) -> str:
     return f"No results. {NO_MATCH_CLI}"
 
 
+def _holds_the_notes(engine, folder: Path, facts) -> bool:
+    """Whether sources are relative to ``folder``. The store does not know what was indexed, so the contents decide:
+    another folder can have a README.md too."""
+    import hashlib
+    from .kg_view import _find
+    known = {}
+    for source in sorted({f[5] for f in facts if f[5] and f[5].lower().endswith(".md")}):
+        checksum = engine.corpus._stored_checksum(source)
+        if checksum:
+            known[source] = checksum
+    some = list(known)[:: max(1, len(known) // 200)]
+    same = 0
+    for source in some:
+        path = _find(source, [folder])
+        try:
+            same += path is not None and hashlib.sha256(path.read_bytes()).hexdigest() == known[source]
+        except OSError:
+            continue
+    return bool(some) and same * 2 >= len(some)
+
+
 def _kg_view(args) -> int:
-    from .core import LocusEngine, ReadOnlyStoreError
+    from .core import LocusEngine, ReadOnlyStoreError, expand_home
     from .kg_view import PAGE_NAME, KGViewError, build_page, open_page, write_page
     try:
         engine = LocusEngine(store_path=args.store, read_only=True)
@@ -56,7 +77,14 @@ def _kg_view(args) -> int:
         store = engine.store_path.resolve()
         title = store.parent.name if store.name == ".locus" else store.name
         focus = engine.resolver.resolve(" ".join(args.entity)) if args.entity else None
-        page = build_page(facts, title=title or "Locus", command="locus kg-view", focus=focus)
+        folder = expand_home(args.notes) if args.notes else store.parent
+        if not _holds_the_notes(engine, folder, facts):
+            if args.notes:
+                raise KGViewError(f"{folder} is not the folder this store was indexed from, or most notes have changed "
+                                  "since. Pass --notes with the folder you indexed, or run: locus sync, with that folder")
+            folder = None
+        page = build_page(facts, title=title or "Locus", command="locus kg-view", focus=focus,
+                          notes=[folder] if folder else [])
         path = write_page(args.out or store / PAGE_NAME, page).resolve()
     except (KGViewError, ReadOnlyStoreError) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -358,6 +386,9 @@ def main() -> None:
     p_view.add_argument("entity", nargs="*", help="Start at this entity (default: the whole graph)")
     p_view.add_argument("--out", default=None, metavar="PATH",
                         help="Where to write the page (default: kg-view.html in the store)")
+    p_view.add_argument("--notes", default=None, metavar="PATH",
+                        help="The folder you indexed, for links that open its notes in Obsidian "
+                             "(default: the folder the store is in, if they are there)")
     p_view.add_argument("--no-open", action="store_true", help="Write the page without opening a browser")
 
     p_traverse = sub.add_parser("kg-traverse", help="BFS traversal from an entity")
