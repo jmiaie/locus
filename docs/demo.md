@@ -128,7 +128,7 @@ What to notice: `type` is a frontmatter field in each note. Filters also take a 
 1. Ask your own question: `locus --store locus-demo/.locus retrieve "who is the final escalation?"`
 2. See the limit for yourself: search for `vacation allowance`, then for `annual leave allowance`.
 3. In `notes/handbook/time-off-2026.md`, add the sentence "Annual leave is also called vacation." under the `## Annual leave` heading. Run `locus --store locus-demo/.locus sync locus-demo/notes` and search for `vacation allowance` again: that section now comes back.
-4. Give the index to your agent over MCP. Claude Code: `claude mcp add locus-demo -- uvx locus-rag mcp --store /absolute/path/to/locus-demo/.locus`. Then ask it: "Search the Lanternfish notes for how the February outage was fixed, and say why each result matched."
+4. Give the index to your agent over MCP. Claude Code: `claude mcp add locus-demo -- uvx locus-rag@latest mcp --store /absolute/path/to/locus-demo/.locus`. Then ask it: "Search the Lanternfish notes for how the February outage was fixed, and say why each result matched."
 5. Do the same with a folder of your own: `locus --store ~/.locus index ~/notes`.
 
 When you are done, delete the `locus-demo` folder.

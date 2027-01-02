@@ -432,7 +432,7 @@ def run_cli(target: str = DEFAULT_DIR, reset: bool = False, out=None) -> int:
     say("Edit a note in notes/, then re-index and ask again:")
     say(f"   $ {cli} --store {_q(store)} sync {_q(notes)}")
     say("Give this index to your agent over MCP (Claude Code shown):")
-    say(f"   $ claude mcp add locus-demo -- uvx locus-rag mcp --store {_q(store.resolve())}")
+    say(f"   $ claude mcp add locus-demo -- uvx locus-rag@latest mcp --store {_q(store.resolve())}")
     say("Then do the same with a folder of your own:")
     say(f"   $ {cli} --store ~/.locus index ~/notes")
     if problems:

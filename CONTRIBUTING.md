@@ -11,7 +11,7 @@ pip install -e ".[dev]"
 pytest tests/ -v
 ```
 
-All tests should pass (280 at the time of writing). Run the suite before submitting a PR.
+All tests should pass (`pytest tests/ -q` prints the current count). Run the suite before submitting a PR. The release-sync check in `tests/test_release_sync.py` fails if the version or the public description drifts between `pyproject.toml`, `server.json`, `locus.core.__version__`, the README and the docs. On a release, follow [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Project Structure
 

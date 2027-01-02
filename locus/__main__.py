@@ -99,7 +99,7 @@ def _kg_view(args) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="locus",
-        description="Locus — Vectorless RAG with MCP",
+        description="Locus — Search your documents, and see why.",
     )
     parser.add_argument("--store", default=os.environ.get("LOCUS_STORE", ".locus"), metavar="PATH",
                         help="Store directory (env LOCUS_STORE; default .locus)")

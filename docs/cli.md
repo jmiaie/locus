@@ -1,6 +1,6 @@
 # CLI reference
 
-The main commands of the `locus` command line (`locus-rag` is the same program). `locus --help` lists every command. Moved here from the README. Back to the [README](../README.md).
+The main commands of the `locus` command line (`locus-rag` is the same program). `locus --help` lists every command. Install or upgrade: [install.md](install.md). Moved here from the README. Back to the [README](../README.md).
 
 ## CLI Reference
 

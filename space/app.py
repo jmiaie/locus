@@ -1090,8 +1090,8 @@ a minute while it wakes.
 
 ```bash
 uvx locus-rag@latest demo                                      # the same four examples in your terminal
-uvx locus-rag --store ~/.locus index ~/notes                   # index a folder of your own
-claude mcp add locus -- uvx locus-rag mcp --store ~/.locus     # give it to an agent
+uvx locus-rag@latest --store ~/.locus index ~/notes            # index a folder of your own
+claude mcp add locus -- uvx locus-rag@latest mcp --store ~/.locus  # give it to an agent
 ```
 
 Source for this page: [`space/app.py`](https://github.com/jmiaie/locus/blob/main/space/app.py). MIT licensed.

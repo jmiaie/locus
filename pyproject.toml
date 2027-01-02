@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "locus-rag"
 version = "1.7.0"
-description = "Vectorless RAG with MCP — BM25 + temporal KG + link walking. Zero dependencies."
+description = "Search your documents, and see why. Explainable retrieval over your files, served over MCP. Zero dependencies."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.11"
