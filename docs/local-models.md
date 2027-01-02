@@ -1,6 +1,6 @@
 # Local models
 
-Locus is a stdio MCP server, so a local model can use it through a front end that starts stdio MCP servers. This page says what was tested, what was written from vendor documentation and not tested, and how small models did with the 8 core tools.
+Locus is a stdio MCP server, so a local model can use it through a front end that starts stdio MCP servers. This page says what was tested, what was written from vendor documentation and not tested, and how small models did with the 8 core tools. Current MCP setup examples use `uvx locus-rag@latest mcp ...` ([install.md](install.md)); the configs below are the ones that were run or copied on 2026-12-11.
 
 Measured 2026-12-11 with `locus-rag` 1.4.0 from PyPI. The test script, every transcript and the full method are in [`benchmarks/published/2026-12-11-local-models/`](https://github.com/jmiaie/locus/blob/main/benchmarks/published/2026-12-11-local-models/README.md).
 

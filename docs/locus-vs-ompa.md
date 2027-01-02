@@ -4,7 +4,7 @@ Both libraries are by Micap AI. They share a local-first stance (SQLite, no requ
 
 ## One-line choice
 
-- **Use Locus** when you have documents (notes, specs, RFIs, or other markdown) and you need retrieval you can explain.
+- **Use Locus** when you have documents (notes, specs, RFIs, Markdown, text, HTML, RST, AsciiDoc or code) and you need retrieval you can explain.
 - **Use OMPA** when an AI agent needs a citable memory that survives sessions: a markdown vault, a palace, and an optional audit trail.
 - **Use both** when an agent must remember decisions *and* search a document corpus. [Cortex](https://github.com/jmiaie/cortex-core) sits in front: it routes a query to memory and search backends, escalates when it is unsure, and fuses their answers.
 
@@ -19,7 +19,7 @@ Both libraries are by Micap AI. They share a local-first stance (SQLite, no requ
 | Typical commands | `locus index ./notes` then `locus retrieve "…"` | `ompa init`, `ompa write-note`, `ompa search`, `ompa session-start` |
 | What you get back | Chunks tagged `via=bm25` on the default path. `--mode hybrid` can also tag `kg`, `link`, `structural`, `recency`, or `link_pop`. `explain` returns a narrative | Notes with path, line span, and content hash |
 | Memory shape | Chunk index + temporal knowledge graph | Vault + palace (wings/rooms) + temporal knowledge graph |
-| MCP | `locus mcp --store /path/to/.locus` | `uvx --from ompa ompa-mcp`, or `ompa-mcp` after `pip install ompa` |
+| MCP | `uvx locus-rag@latest mcp --store /path/to/.locus` | `uvx --from ompa ompa-mcp`, or `ompa-mcp` after `pip install ompa` |
 | Docs | https://github.com/jmiaie/locus | https://jmiaie.github.io/ompa/ |
 | LongMemEval-S (470 questions, shared harness) | R@5 0.977, MRR@10 0.911; opt-in dense re-rank plus date-aware ranking lifts MRR to 0.937 | R@5 0.981, MRR@10 0.933 |
 
@@ -56,7 +56,7 @@ Locus ships `OMPABridge` in the core. It reads the vault's markdown and `.palace
 
 ```bash
 # Retrieval over files (three notes: a single note gets a tiny score such as 0.000001, because BM25 IDF collapses)
-pip install locus-rag
+pip install -U locus-rag
 mkdir notes
 printf '# Auth\n\nJWT tokens are validated on every request by the gateway.\n' > notes/auth.md
 printf '# Billing\n\nInvoices are sent on the first of the month.\n' > notes/billing.md

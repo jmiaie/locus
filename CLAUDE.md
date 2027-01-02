@@ -55,7 +55,7 @@ Extras:     LocusWatcher · LocusEval · OMPABridge · LocusDoctor · KGExporter
 
 **Adding an MCP tool** — add to `TOOLS` dict in `mcp/tools.py`, add handler branch in `_call_tool()` in `mcp/server.py`.
 
-**Version** — in `locus/core.py` → `__version__`. Also update `CHANGELOG.md` and `pyproject.toml`.
+**Version** — in `locus/core.py` → `__version__`. Also update `CHANGELOG.md`, `pyproject.toml`, `server.json`, the README version badge, `docs/releases/`, and `space/requirements.txt`. Follow `docs/RELEASING.md`. `tests/test_release_sync.py` fails if those drift.
 
 ## File map (key files only)
 

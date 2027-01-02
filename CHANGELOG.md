@@ -7,7 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+- Public descriptions now match the README tagline, "Search your documents, and see why." The PyPI summary in `pyproject.toml` and the MCP Registry text in `server.json` no longer use the old "Vectorless RAG with MCP" / "Search your own files" wording. Those live surfaces change only when the next release is published.
+- MCP setup examples use `uvx locus-rag@latest mcp ...` so a client start asks for the newest release. [Install or upgrade](docs/install.md) documents `uv tool install --upgrade locus-rag`, `pip install -U locus-rag` and `uvx locus-rag@latest`.
+- The Hugging Face demo pin in `space/requirements.txt` is `locus-rag==1.7.0`. Uploading that folder to the Space is a separate step.
+
 ### Added
+- Release checklist: [docs/RELEASING.md](docs/RELEASING.md). `tests/test_release_sync.py` fails if the version or key descriptions drift.
 - **`locus kg-view` shows the knowledge graph as a picture.** It writes one HTML page (`.locus/kg-view.html`, or `--out PATH`) and opens it in the browser. You can pick an entity, choose the day, show ended and future facts, search, pan and zoom, by mouse, touch or keyboard, in light or dark. Until now seeing the graph meant exporting it to Gephi or Graphviz. The store is opened read-only, no dependency is added, and `locus forget` and `locus sync` delete the page in the store. Guide: `docs/features.md#see-the-graph`. Choices, and why:
   - *A file, not a server.* Nothing listens on a port, so there is no address to guard from other pages in the browser, nothing to stop afterwards, and the page can be kept. The price is that it shows the graph as it was when the command ran, and it says so.
   - *No graph library.* The drawing code is part of the page (about 1,500 lines). The usual libraries are larger than the whole page, and one loaded from a CDN would break offline use and tell a third party when you look at your graph.

@@ -3759,6 +3759,8 @@ _README_PAGES = (
     "docs/benchmarks.md",
     "docs/deployment.md",
     "docs/demo.md",
+    "docs/install.md",
+    "docs/RELEASING.md",
     "examples/README.md",
 )
 
@@ -3821,7 +3823,7 @@ def test_readme_first_screen_and_install_table():
         "Search your documents, and see why.",
         "docs/locus-vs-ompa.md",
         "R@5 **0.977**",
-        "uvx locus-rag mcp --store",
+        "uvx locus-rag@latest mcp --store",
         "docs/assets/demo.gif",
         "Works with",
         "pypi.org/project/locus-rag",
@@ -3833,7 +3835,7 @@ def test_readme_first_screen_and_install_table():
     install = readme.split("\n## Install\n", 1)[1].split("\n## ", 1)[0]
     for client in ("Claude Desktop", "Claude Code", "Cursor", "VS Code", "Codex", "Windsurf"):
         assert client in install, client
-    server_args = ["locus-rag", "mcp", "--store", "/path/to/.locus"]
+    server_args = ["locus-rag@latest", "mcp", "--store", "/path/to/.locus"]
     blocks = re.findall(r"```json\n(.*?)```", install, re.S)
     assert len(blocks) == 2
     assert json.loads(blocks[0])["mcpServers"]["locus"] == {"command": "uvx", "args": server_args}

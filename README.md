@@ -32,9 +32,9 @@ Not sure which? [Locus vs OMPA](https://github.com/jmiaie/locus/blob/main/docs/l
 
 ```bash
 # 1. index your folder (here ~/notes)
-uvx locus-rag --store ~/.locus index ~/notes
+uvx locus-rag@latest --store ~/.locus index ~/notes
 # 2. add the MCP server (Claude Code shown)
-claude mcp add locus -- uvx locus-rag mcp --store ~/.locus
+claude mcp add locus -- uvx locus-rag@latest mcp --store ~/.locus
 # 3. ask your agent: "Search my notes for how JWT tokens are validated, and say why each result matched."
 ```
 
@@ -107,14 +107,26 @@ print(engine.explain(chunks[0].chunk_id, query="JWT")["narrative"])
 
 LangChain, LlamaIndex and the OpenAI Agents SDK: optional adapters, for example `pip install "locus-rag[langchain]"`. See [docs/integrations.md](https://github.com/jmiaie/locus/blob/main/docs/integrations.md).
 
+## Install or upgrade
+
+These commands install the newest release, or upgrade one you already have. Each was checked against PyPI `locus-rag` 1.7.0.
+
+```bash
+uv tool install --upgrade locus-rag     # install or upgrade the locus / locus-rag commands
+pip install -U locus-rag                # same, into the current Python environment
+uvx locus-rag@latest --version          # run the newest release with nothing installed
+```
+
+`uvx locus-rag` (no `@latest`) keeps the copy `uvx` cached on an earlier run, and `uvx` uses a version installed with `uv tool install` when one is present. `@latest` asks for the newest release. Pin a release, for example `uvx locus-rag@1.7.0`, when a setup must stay on one version. After `uv tool install` or `pip install`, `locus --version` prints the installed release. More detail: [docs/install.md](https://github.com/jmiaie/locus/blob/main/docs/install.md).
+
 ## Install
 
-Every client runs the same server command, `uvx locus-rag mcp --store /path/to/.locus`. `uvx` is part of [uv](https://docs.astral.sh/uv/); it downloads and runs Locus on demand, so there is no separate install step. Build the store first with `uvx locus-rag --store /path/to/.locus index /path/to/folder`. Use an absolute store path in config files.
+Every client runs the same server command, `uvx locus-rag@latest mcp --store /path/to/.locus`. `uvx` is part of [uv](https://docs.astral.sh/uv/); it downloads and runs Locus on demand, so there is no separate install step. `@latest` makes that start pick up a new release instead of a cached copy. Build the store first with `uvx locus-rag@latest --store /path/to/.locus index /path/to/folder`. Use an absolute store path in config files.
 
 | Client | How to add Locus |
 |:---|:---|
-| Claude Code | `claude mcp add locus -- uvx locus-rag mcp --store /path/to/.locus` |
-| Codex | `codex mcp add locus -- uvx locus-rag mcp --store /path/to/.locus` |
+| Claude Code | `claude mcp add locus -- uvx locus-rag@latest mcp --store /path/to/.locus` |
+| Codex | `codex mcp add locus -- uvx locus-rag@latest mcp --store /path/to/.locus` |
 | VS Code | Run the `code --add-mcp` command below. |
 | Claude Desktop | Settings > Developer > Edit Config opens `claude_desktop_config.json`. Add the JSON block below, then restart the app. |
 | Cursor | Add the JSON block below to `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` (one project). |
@@ -127,7 +139,7 @@ The JSON block for Claude Desktop, Cursor and Windsurf:
   "mcpServers": {
     "locus": {
       "command": "uvx",
-      "args": ["locus-rag", "mcp", "--store", "/path/to/.locus"]
+      "args": ["locus-rag@latest", "mcp", "--store", "/path/to/.locus"]
     }
   }
 }
@@ -136,7 +148,7 @@ The JSON block for Claude Desktop, Cursor and Windsurf:
 The VS Code command:
 
 ```bash
-code --add-mcp '{"name":"locus","type":"stdio","command":"uvx","args":["locus-rag","mcp","--store","/path/to/.locus"]}'
+code --add-mcp '{"name":"locus","type":"stdio","command":"uvx","args":["locus-rag@latest","mcp","--store","/path/to/.locus"]}'
 ```
 
 <details>
@@ -147,7 +159,7 @@ Codex, in `~/.codex/config.toml`:
 ```toml
 [mcp_servers.locus]
 command = "uvx"
-args = ["locus-rag", "mcp", "--store", "/path/to/.locus"]
+args = ["locus-rag@latest", "mcp", "--store", "/path/to/.locus"]
 ```
 
 VS Code, in `.vscode/mcp.json` (the top-level key is `servers`, not `mcpServers`):
@@ -158,13 +170,13 @@ VS Code, in `.vscode/mcp.json` (the top-level key is `servers`, not `mcpServers`
     "locus": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["locus-rag", "mcp", "--store", "/path/to/.locus"]
+      "args": ["locus-rag@latest", "mcp", "--store", "/path/to/.locus"]
     }
   }
 }
 ```
 
-These forms were checked against each vendor's documentation on 2026-12-11. If a client has moved its settings since, use its own "add MCP server" screen with the command `uvx` and the arguments shown.
+These forms were checked against each vendor's documentation on 2026-12-11. If a client has moved its settings since, use its own "add MCP server" screen with the command `uvx` and the arguments shown. The package argument is `locus-rag@latest` so a client start asks for the newest release.
 
 </details>
 
@@ -172,7 +184,7 @@ These forms were checked against each vendor's documentation on 2026-12-11. If a
 
 **Read-only.** Add `--read-only` (or set `LOCUS_MCP_READ_ONLY=1`) to serve search without any way to change the index: writing tools are neither listed nor run, and the store is opened read-only. Each hit's `citation` gives the source lines and the SHA-256 of the file as indexed, so a workflow log can show later what was read. See [docs/tools.md](https://github.com/jmiaie/locus/blob/main/docs/tools.md#read-only-mode).
 
-**Dense re-rank (opt-in).** Add `--rerank dense` to the server command (or set `LOCUS_MCP_RERANK=dense`) to re-rank every search with embeddings. It needs `pip install "locus-rag[dense-lite]"` (with `uvx`: `uvx --from "locus-rag[dense-lite]" locus-rag mcp --store /path/to/.locus --rerank dense`) and downloads an 87 MB model on the first search. On LongMemEval-S it lifted MRR@10 from 0.911 to 0.934. It is off by default because of that download and because the first search on a new corpus takes several seconds. See [docs/tools.md](https://github.com/jmiaie/locus/blob/main/docs/tools.md#dense-re-rank-opt-in).
+**Dense re-rank (opt-in).** Add `--rerank dense` to the server command (or set `LOCUS_MCP_RERANK=dense`) to re-rank every search with embeddings. It needs `pip install "locus-rag[dense-lite]"` (with `uvx`: `uvx --from "locus-rag[dense-lite]@latest" locus-rag mcp --store /path/to/.locus --rerank dense`) and downloads an 87 MB model on the first search. On LongMemEval-S it lifted MRR@10 from 0.911 to 0.934. It is off by default because of that download and because the first search on a new corpus takes several seconds. See [docs/tools.md](https://github.com/jmiaie/locus/blob/main/docs/tools.md#dense-re-rank-opt-in).
 
 **Local models.** llama.cpp, LM Studio, Jan, Open WebUI and Ollama: setup, what was run and how small models did with the core tools are in [docs/local-models.md](https://github.com/jmiaie/locus/blob/main/docs/local-models.md). On 1.4.0, start the server from the folder that holds `.locus`; that page explains why. Release 1.4.1 removed the cause; if `uvx` already downloaded 1.4.0, run `uvx locus-rag@latest mcp ...` once or pin a release from 1.4.1 on, such as `locus-rag@1.7.0`.
 
@@ -200,7 +212,7 @@ pip install "locus-rag[bench]"          # rank_bm25 baseline for benchmarks
 pip install "locus-rag[dev]"            # pytest, coverage
 ```
 
-Locus is listed on the official [MCP Registry](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus) as `io.github.jmiaie/locus`, described by [`server.json`](https://github.com/jmiaie/locus/blob/main/server.json). Clients that install from the registry run `uvx locus-rag mcp --store PATH`.
+Locus is listed on the official [MCP Registry](https://registry.modelcontextprotocol.io/?q=io.github.jmiaie/locus) as `io.github.jmiaie/locus`, described by [`server.json`](https://github.com/jmiaie/locus/blob/main/server.json). Clients that install from the registry run the published package version. To follow new releases, use `uvx locus-rag@latest mcp --store PATH`.
 
 Since 1.1.0 the wheel installs both a `locus` and a `locus-rag` console script (same CLI). On 1.0.0, which has only `locus`, use `uvx --from locus-rag locus mcp`.
 
@@ -274,7 +286,7 @@ Locus is the **explainable retrieval** layer. Pair it with OMPA when the agent a
 
 | Layer | Project | Role |
 |---|---|---|
-| Explainable retrieval | **Locus** ([`locus-rag`](https://pypi.org/project/locus-rag/)) | Vectorless RAG: BM25 + temporal KG + link walking, zero GPU, MCP-native |
+| Explainable retrieval | **Locus** ([`locus-rag`](https://pypi.org/project/locus-rag/)) | Search your documents, and see why. BM25 + temporal KG, zero GPU, MCP-native |
 | Vault memory | **[OMPA](https://github.com/jmiaie/ompa)** ([PyPI](https://pypi.org/project/ompa/)) | Vault · palace · temporal KG · agent lifecycle hooks |
 
 If you already use OMPA, `locus ingest-ompa ~/path/to/ompa-vault --store .locus` imports the vault's markdown and knowledge-graph triples. Details: [OMPA bridge](https://github.com/jmiaie/locus/blob/main/docs/features.md#ompa-bridge).
