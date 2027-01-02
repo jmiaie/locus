@@ -7,10 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2027-01-02
+
+Patch release. It ships the work that landed on `main` after 1.7.0: public descriptions that match the README, install and upgrade commands, `locus kg-view`, and YAML tag-filter fixes. Code and stores from 1.7.0 keep working. Tag filters that changed are listed under Fixed; run `locus sync <folder>` to store the corrected tags.
+
 ### Changed
-- Public descriptions now match the README tagline, "Search your documents, and see why." The PyPI summary in `pyproject.toml` and the MCP Registry text in `server.json` no longer use the old "Vectorless RAG with MCP" / "Search your own files" wording. Those live surfaces change only when the next release is published.
+- Public descriptions now match the README tagline, "Search your documents, and see why." The PyPI summary in `pyproject.toml` and the MCP Registry text in `server.json` no longer use the old "Vectorless RAG with MCP" / "Search your own files" wording. Those live surfaces change only when this release is published.
 - MCP setup examples use `uvx locus-rag@latest mcp ...` so a client start asks for the newest release. [Install or upgrade](docs/install.md) documents `uv tool install --upgrade locus-rag`, `pip install -U locus-rag` and `uvx locus-rag@latest`.
-- The Hugging Face demo pin in `space/requirements.txt` is `locus-rag==1.7.0`. Uploading that folder to the Space is a separate step.
+- The Hugging Face demo pin in `space/requirements.txt` is `locus-rag==1.7.1`. Uploading that folder to the Space is a separate step.
+- `docs/locus-vs-ompa.md` starts the OMPA MCP server with `uvx --from ompa@latest ompa-mcp`.
 
 ### Added
 - Release checklist: [docs/RELEASING.md](docs/RELEASING.md). `tests/test_release_sync.py` fails if the version or key descriptions drift.
