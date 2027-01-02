@@ -630,7 +630,7 @@ def test_one_press_on_a_layer_makes_the_map_of_its_relations(show):
     _layer(page, "Part of")
     assert _balls(page) == _galaxies(6) and _pressed(page) == ["Part of"]
     assert page.locator("#relsum").inner_text() == "Relations: 2 of 4 shown"
-    page.get_by_role("button", name="Color these groups instead").click()
+    page.get_by_role("button", name="Color these circles instead").click()
     assert page.evaluate("document.activeElement.textContent") == "Part of"
     assert not page.locator("#hue").is_visible()
     assert sorted(h for (h,) in page.evaluate(HUES)) == [f"h{i}" for i in range(6)]
@@ -648,8 +648,8 @@ def test_where_entities_came_from_is_told_in_words_too(show):
     page = show(traders())
     _layer(page, "Part of")
     _layer(page, "Trade")
-    first = page.locator("#panel li", has_text="6 groups in all").first
-    assert re.search(r"288 entities.*, 1[78]% from Galaxy \d \(6 groups in all\)$", first.inner_text())
+    first = page.locator("#panel li", has_text="6 circles in all").first
+    assert re.search(r"288 entities.*, 1[78]% from Galaxy \d \(6 circles in all\)$", first.inner_text())
     assert '\nIn "Part of": 17% from Galaxy' in page.locator(".ball title").first.text_content()
     first.get_by_role("button").click()
     assert page.locator("#panel h3").first.inner_text() == 'Where these were in "Part of"'
@@ -678,9 +678,9 @@ def test_switching_layers_from_inside_a_group_colors_that_level(show):
     _ball(page, "Galaxy 4").click()
     _layer(page, "Trade")
     assert _crumbs(page) == [] and "h9" in page.evaluate(HUES)[0] and len(page.evaluate(HUES)[0]) == 7
-    assert page.locator("#huetext").inner_text() == 'Colors show the groups inside Galaxy 4, in "Part of", where you came from.'
-    assert "1 group" not in page.locator("#panel li").first.inner_text() and "(12 groups in all)" in page.locator("#panel li").first.inner_text()
-    assert "Gray: not in a group shown before." in page.locator("#mapkey").inner_text()
+    assert page.locator("#huetext").inner_text() == 'Colors show the circles inside Galaxy 4, in "Part of", where you came from.'
+    assert "1 group" not in page.locator("#panel li").first.inner_text() and "(12 circles in all)" in page.locator("#panel li").first.inner_text()
+    assert "Gray: not in a circle shown before." in page.locator("#mapkey").inner_text()
 
 
 def test_back_returns_to_the_layer_it_left(show):
@@ -965,9 +965,9 @@ def test_folders_are_circles_with_their_folders_inside(show):
     assert _h2(page) == "Map of folders" and "201 entities in 4 folders" in page.locator("#panel").inner_text()
     assert page.locator("#scope").input_value() == "map" and page.evaluate(OVERLAPS) == []
     _ball(page, "work").click()
-    assert _balls(page) == ["Directly in work", "work/active", "work/archive"] and _h2(page) == "Folder: work"
-    _ball(page, "Directly in work").click()
-    assert _crumbs(page) == ["Whole map", "work", "Directly in work"] and len(_names(page)) == 40
+    assert _balls(page) == ["work itself", "work/active", "work/archive"] and _h2(page) == "Folder: work"
+    _ball(page, "work itself").click()
+    assert _crumbs(page) == ["Whole map", "work", "work itself"] and len(_names(page)) == 40
     assert page.locator(".edge").count() == 0 and "work" not in _names(page)
     page.go_back()
     sync_api.expect(page.locator("#panel h2")).to_have_text("Folder: work")
@@ -1006,10 +1006,64 @@ def test_note_is_in_the_folder_it_is_in_now(show):
     page = show(facts, hide=HIDE)
     _layer(page, "Folders")
     assert _balls(page) == ["a", "b"] and "facts" in page.locator(".edge text").first.text_content()
-    assert [re.split(" |,", r)[:3] for r in page.locator("#panel li").all_inner_texts()[:2]] == [["a", "100", "entities"], ["b", "100", "entities"]]
+    assert [re.split(" |,", r)[:3] for r in page.locator("#panel li").all_inner_texts()[:2]] == [["a", "101", "entities"], ["b", "100", "entities"]]
     page.get_by_label("Find an entity").fill("n0")
     page.locator("#panel").get_by_role("button", name="n0", exact=True).click()
     assert _crumbs(page) == ["Whole map", "b"]
+
+
+def test_folder_whose_only_note_is_drawn_elsewhere_breaks_nothing(show):
+    """Notes are known by name, so a README in two folders is one entity with two places."""
+    facts = vault([f"{'ab'[i % 2]}/n{i}" for i in range(200)]) + [(n, "in_folder", d, None, None, None) for n in ("README",) for d in ("a", "z")]
+    page = show(facts, hide=HIDE)
+    _layer(page, "Folders")
+    assert _balls(page) == ["a", "b"] and "1 folder has nothing of its own to show" in page.locator("#note").inner_text()
+    page.get_by_label("Find an entity").fill("z")
+    page.locator("#panel").get_by_role("button", name="z", exact=True).click()
+    assert _h2(page) == "z" and "README" in page.locator("#panel").inner_text()
+
+
+def test_note_named_after_its_folder_is_in_it(show):
+    facts = vault([f"{d}/n{k}-{i}" for k, d in enumerate(["work/active", "work", "brain"]) for i in range(70)] + ["Inbox/Inbox", "brain/work"])
+    page = show(facts, hide=HIDE)
+    _layer(page, "Folders")
+    assert _balls(page) == ["Inbox", "brain", "work"] and page.locator(".edge").count() == 0
+    page.get_by_label("Find an entity").fill("Inbox")
+    page.locator("#panel").get_by_role("button", name="Inbox", exact=True).click()
+    assert _names(page) == ["Inbox"] and page.locator(".node.pick").count() == 1
+    page.get_by_role("button", name="Clear selection").click()
+    page.locator("#crumbs button").first.click()
+    page.wait_for_timeout(400)
+    _ball(page, "work").click()
+    assert _balls(page) == ["work itself", "work/active"] and "work itself holds what is in no inner folder." in page.locator("#panel").inner_text()
+    assert page.locator(".edge").count() == 0
+    _ball(page, "work itself").click()
+    assert "work" not in _names(page)  # the note of that name is in brain
+
+
+def test_folders_are_those_of_the_day(show):
+    facts = vault([f"{'ab'[i % 2]}/n{i}" for i in range(200)])
+    facts += [(f"m{i}", "in_folder", d, *when, None) for i in range(30) for d, when in (("old", ("2026-01-01", "2026-05-31")), ("new", ("2026-06-01", None)), ("later", ("2099-01-01", None)))]
+    page = show(facts, hide=HIDE)
+    _layer(page, "Folders")
+    assert _balls(page) == ["a", "b", "new"]
+    page.locator("#other").check()
+    assert _balls(page) == ["a", "b", "new"]
+    page.locator("#other").uncheck()
+    page.locator("#day").fill("2026-03-01")
+    page.locator("#day").dispatch_event("change")
+    assert _balls(page) == ["a", "b", "old"]
+
+
+def test_dot_in_a_folder_is_the_one_that_is_pressed(show):
+    page = show(vault([f"notes/n{i:03}" for i in range(200)]), width=390, height=844, touch=True, hide=HIDE)
+    _layer(page, "Folders")
+    page.locator("#panel").get_by_role("button", name="notes, folder").click()
+    for n in (20, 77, 140):
+        name = page.locator(".node text").nth(n).text_content()
+        at = page.locator(".node").nth(n).locator(".dot").bounding_box()
+        page.touchscreen.tap(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+        assert _h2(page) == name
 
 
 def test_folders_and_links_together_are_an_ordinary_map(show):
@@ -1018,8 +1072,8 @@ def test_folders_and_links_together_are_an_ordinary_map(show):
     page.locator("#rels").get_by_role("button", name="All").click()
     assert "Map of groups" in page.locator("#panel").inner_text() or page.locator(".ball").count() == 0
     read = "(l) => l.map((n) => core.folders([n], new Set()))"
-    assert all(page.evaluate(read, ["in_folder", "in_subfolder", "folder", "inFolder", "stored in directory"]))
-    assert not any(page.evaluate(read, ["folder_contains", "owns_folder", "links_to", "in", "", "<b>"]))
+    assert all(page.evaluate(read, ["in_folder", "in_subfolder", "folder", "parent_folder", "inFolder", "stored in directory"]))
+    assert not any(page.evaluate(read, ["folder_contains", "owns_folder", "subfolder", "links_to", "in", "", "<b>"]))
 
 
 def test_folder_names_stay_text(show):
