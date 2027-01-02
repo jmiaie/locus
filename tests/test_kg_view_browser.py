@@ -639,7 +639,7 @@ def test_one_press_on_a_layer_makes_the_map_of_its_relations(show):
     assert all(len(hues) == 6 for hues in page.evaluate(HUES))
     assert page.locator("#huetext").inner_text() == 'Colors show the layer you came from, "Part of".'
     assert page.locator("#say").inner_text() == 'Layer: Trade. Map of groups: 1,440 entities in 5 groups. Colors show the layer you came from, "Part of".'
-    assert "the largest old group makes up 17% of a circle" in page.locator("#panel").inner_text()
+    assert "the largest old circle makes up 17% of a new one" in page.locator("#panel").inner_text()
     _layer(page, "Part of")
     assert page.locator("#huetext").inner_text() == 'Colors show the layer you came from, "Trade".'
 
@@ -1005,7 +1005,7 @@ def test_note_is_in_the_folder_it_is_in_now(show):
         ("n0", "in_folder", "b", "2026-06-02", None, None), ("n1", "in_folder", "a", None, None, None), ("b", "in_folder", "a", None, None, None)]
     page = show(facts, hide=HIDE)
     _layer(page, "Folders")
-    assert _balls(page) == ["a", "b"] and "facts" in page.locator(".edge text").first.text_content()
+    assert _balls(page) == ["a", "b"] and page.locator(".edge text").first.text_content() == "1 fact"
     assert [re.split(" |,", r)[:3] for r in page.locator("#panel li").all_inner_texts()[:2]] == [["a", "101", "entities"], ["b", "100", "entities"]]
     page.get_by_label("Find an entity").fill("n0")
     page.locator("#panel").get_by_role("button", name="n0", exact=True).click()
@@ -1059,7 +1059,8 @@ def test_dot_in_a_folder_is_the_one_that_is_pressed(show):
     page = show(vault([f"notes/n{i:03}" for i in range(200)]), width=390, height=844, touch=True, hide=HIDE)
     _layer(page, "Folders")
     page.locator("#panel").get_by_role("button", name="notes, folder").click()
-    for n in (20, 77, 140):
+    page.locator("#stage").scroll_into_view_if_needed()
+    for n in (60, 77, 140):
         name = page.locator(".node text").nth(n).text_content()
         at = page.locator(".node").nth(n).locator(".dot").bounding_box()
         page.touchscreen.tap(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)

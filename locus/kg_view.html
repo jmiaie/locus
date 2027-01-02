@@ -1246,7 +1246,7 @@ const start = () => {
     if (!xs.length) return label();
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     const long = world ? Math.max(...[...dots.values()].map((d) => width(d.g.lastChild.textContent, "13px system-ui"))) + 12 : 112,
-      padX = Math.min(112, long, r.width * (world ? .28 : .18)), head = $("top").offsetHeight, top = onMap() ? Math.min(Math.max(76, head + 36), r.height * .3) : Math.min(76, r.height * .2), key = $("legend").offsetHeight, foot = Math.min(44 + key, r.height * .25);
+      padX = Math.min(112, long, r.width * (world ? .28 : .18)), head = $("top").offsetHeight, top = onMap() ? Math.min(Math.max(76, head + 36), r.height * .4) : Math.min(76, r.height * .2), key = $("legend").offsetHeight, foot = Math.min(44 + key, r.height * .25);
     scale = Math.min((r.width - 2 * padX) / Math.max(x1 - x0, 1), (r.height - top - foot) / Math.max(y1 - y0, 1), 1.8);
     scale = Math.max(scale, .05);
     tx = r.width / 2 - (x0 + x1) / 2 * scale;
