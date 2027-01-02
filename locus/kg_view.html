@@ -638,11 +638,12 @@ const core = (() => {
   };
 
   /* Keeps each label only where it covers nothing already placed. ``air``, from 0 to 1, also keeps it
-     away from the other labels, by up to 30 pixels to the sides and 28 above and below. */
+     away from the other labels, by up to 30 pixels to the sides and 28 above and below. ``over`` lets
+     it cover a dot, for the few names that a picture may not lack. */
   const packer = () => {
     const boxes = [], labels = [];
     const free = (b, from, x, y) => from.every((c) => b.x1 + x <= c.x0 || b.x0 - x >= c.x1 || b.y1 + y <= c.y0 || b.y0 - y >= c.y1);
-    return { add: (b) => boxes.push(b), fits: (b, air = 0) => free(b, boxes, 0, 0) && free(b, labels, 30 * air, 28 * air) && !!labels.push(b) };
+    return { add: (b) => boxes.push(b), fits: (b, air = 0, over = false) => (over || free(b, boxes, 0, 0)) && free(b, labels, 30 * air, 28 * air) && !!labels.push(b) };
   };
   /* How much air the names need: none for 30 entities or fewer, all of it from 90 on. */
   const air = (many) => Math.min(Math.max((many - 30) / 60, 0), 1);
@@ -1138,6 +1139,7 @@ const start = () => {
     }
     /* In a crowded picture the names keep some distance, so only a part of them shows: first the selected entity
        with its neighbours, then the best connected. Zooming in moves the dots apart, and the others follow.
+       The selected one always has its name, and one that a quarter of the picture is linked to nearly always.
        Words on the lines come last, when nearly every name has found its place. */
     const first = state.focus === null ? new Set() : new Set([state.focus, ...(around.get(state.focus) ?? [])]);
     const calm = world || inFolder() ? 0 : core.air(dots.size), close = Math.min(calm, core.air(first.size));
@@ -1159,7 +1161,8 @@ const start = () => {
         .sort((a, b) => a.cost - b.cost);
       // A group's name goes on the circle, where nothing else can be, if it is not much wider.
       if (dots.get(id).wide) { const on = w - 6 <= 2 * r + 26 * scale; sides.unshift({ tx: 0, ty: 4, free: on, skip: !on }); }
-      const side = sides.find((s) => s.free) ?? sides.find((s) => !s.skip && pack.fits(box(q.x + s.tx, q.y + s.ty - 4, w, 15), first.has(id) ? close : calm));
+      const at = (s) => box(q.x + s.tx, q.y + s.ty - 4, w, 15), must = id === state.focus || (calm && ties(id) >= dots.size / 4);
+      const side = sides.find((s) => s.free) ?? sides.find((s) => !s.skip && pack.fits(at(s), first.has(id) ? close : calm)) ?? (must ? sides.find((s) => pack.fits(at(s), 0, true)) : undefined);
       if (side?.free) pack.add(box(q.x, q.y, w, 15));
       g.classList.toggle("off", !side);
       g.classList.toggle("on", !!side?.free);

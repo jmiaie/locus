@@ -933,10 +933,10 @@ def test_layer_that_would_change_nothing_shares_the_button_it_repeats(show):
     page = show(vault([f"notes/n{i}" for i in range(200)]), hide=HIDE)
     buttons = page.locator("#layers button")
     assert buttons.all_text_contents() == ["Default (Links)", "Folders"] and _pressed(page) == ["Default (Links)"]
-    before = page.evaluate(PLACES)
+    before = _balls(page)
     _layer(page, "Folders")
     _layer(page, "Default (Links)")
-    assert page.evaluate(PLACES) == before and _pressed(page) == ["Default (Links)"]
+    assert _balls(page) == before and _pressed(page) == ["Default (Links)"]
     page.locator("#relsum").click()
     page.get_by_label("Name for a layer").fill("Links")
     page.keyboard.press("Enter")
@@ -1006,7 +1006,7 @@ def test_note_is_in_the_folder_it_is_in_now(show):
     page = show(facts, hide=HIDE)
     _layer(page, "Folders")
     assert _balls(page) == ["a", "b"] and "facts" in page.locator(".edge text").first.text_content()
-    assert "101 entities" in page.locator("#panel li", has_text=re.compile("^b ")).first.inner_text() or "99 entities" in page.locator("#panel li").first.inner_text()
+    assert [re.split(" |,", r)[:3] for r in page.locator("#panel li").all_inner_texts()[:2]] == [["a", "100", "entities"], ["b", "100", "entities"]]
     page.get_by_label("Find an entity").fill("n0")
     page.locator("#panel").get_by_role("button", name="n0", exact=True).click()
     assert _crumbs(page) == ["Whole map", "b"]
@@ -1070,6 +1070,10 @@ def test_any_name_can_be_read_in_a_crowded_group(show):
     assert page.locator("#call text").is_visible() and page.locator("#call text").text_content() == name
     hidden.locator(".dot").click()
     assert _h2(page) == name and name in _names(page)
+    for other in ("Person 08", "Project 40", "person-88.md"):
+        page.get_by_label("Find an entity").fill(other)
+        page.locator("#panel").get_by_role("button", name=other, exact=True).click()
+        assert other in _names(page) and page.locator(".edge.lit:not(.off) text").count()
     # The selected entity comes first, and so do its neighbours and the words on its lines.
     assert page.locator(".edge.lit:not(.off) text").count() and page.evaluate(OVERLAPS) == []
     page.mouse.move(5, 5)
@@ -1086,6 +1090,6 @@ def test_hundred_thousand_notes_open_as_their_folders(show):
     facts = universe(40, 50, 50)
     facts += [(f[0], "in_folder", f"sector {f[2].split()[1].split('-')[0]}", None, None, None) for f in facts if f[1] == "orbits"]
     page = show(facts, hide=HIDE)
-    took = page.evaluate("""() => new Promise((done) => { const t = performance.now(); [...document.querySelectorAll('#layers button')].at(-1).click();
+    took = page.evaluate("""() => new Promise((done) => { const t = performance.now(); [...document.querySelectorAll('#layers button')].find((b) => b.textContent === 'Folders').click();
       const look = () => document.body.hasAttribute('aria-busy') ? setTimeout(look, 5) : done(performance.now() - t); look(); })""")
     assert _pressed(page) == ["Folders"] and page.locator(".ball").count() == 40 and took < 3000
