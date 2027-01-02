@@ -16,7 +16,7 @@ This repository does not publish by itself. Tagging `v*.*.*` starts `.github/wor
    - `CHANGELOG.md` → new `## [X.Y.Z]` heading; leave `[Unreleased]` empty of shipped notes
    - `docs/releases/vX.Y.Z.md`
    - `space/requirements.txt` → `locus-rag==X.Y.Z` (exact pin)
-   - README and docs pins that name the current release, for example `locus-rag@1.7.0` in upgrade notes
+   - README and docs pins that name the current release, for example `locus-rag@1.7.1` in upgrade notes
 2. **PyPI metadata** (`pyproject.toml`)
    - `description` matches the README tagline (`Search your documents, and see why.`)
    - `readme = "README.md"` so the PyPI long description is the README at publish time

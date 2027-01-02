@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "locus-rag"
-version = "1.7.0"
+version = "1.7.1"
 description = "Search your documents, and see why. Explainable retrieval over your files, served over MCP. Zero dependencies."
 readme = "README.md"
 license = {text = "MIT"}

@@ -13,13 +13,13 @@ Both libraries are by Micap AI. They share a local-first stance (SQLite, no requ
 | | Locus | OMPA |
 | --- | --- | --- |
 | Job | Explainable retrieval over your files | Persistent agent memory (write path + search) |
-| Package | `pip install locus-rag` (this repo, 1.7.0) | `pip install ompa` |
+| Package | `pip install locus-rag` (this repo, 1.7.1) | `pip install ompa` |
 | Requires | Python 3.11+, zero runtime dependencies | Python 3.10+, Typer / Rich / python-frontmatter; optional `ompa[semantic]` for local embeddings |
 | You point it at | A folder of documents (Markdown, text, HTML, RST, AsciiDoc and code by default; `--pattern '**/*.md'` for Markdown only) | A vault (`ompa init`) |
 | Typical commands | `locus index ./notes` then `locus retrieve "…"` | `ompa init`, `ompa write-note`, `ompa search`, `ompa session-start` |
 | What you get back | Chunks tagged `via=bm25` on the default path. `--mode hybrid` can also tag `kg`, `link`, `structural`, `recency`, or `link_pop`. `explain` returns a narrative | Notes with path, line span, and content hash |
 | Memory shape | Chunk index + temporal knowledge graph | Vault + palace (wings/rooms) + temporal knowledge graph |
-| MCP | `uvx locus-rag@latest mcp --store /path/to/.locus` | `uvx --from ompa ompa-mcp`, or `ompa-mcp` after `pip install ompa` |
+| MCP | `uvx locus-rag@latest mcp --store /path/to/.locus` | `uvx --from ompa@latest ompa-mcp`, or `ompa-mcp` after `pip install ompa` |
 | Docs | https://github.com/jmiaie/locus | https://jmiaie.github.io/ompa/ |
 | LongMemEval-S (470 questions, shared harness) | R@5 0.977, MRR@10 0.911; opt-in dense re-rank plus date-aware ranking lifts MRR to 0.937 | R@5 0.981, MRR@10 0.933 |
 
